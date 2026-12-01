@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import sys
 import tempfile
 
 
@@ -52,6 +53,12 @@ def replace_once(source, before, after):
 
 def main():
     repo = Path(__file__).resolve().parents[1]
+    # The optional speed controller has its own complete extraction closure
+    # and exercises the same four fixes at all three movement factors.
+    if (repo / "src/pushback_motion_force.h").exists():
+        subprocess.run([sys.executable, str(repo / "tests/run_pushback_speed_tests.py")],
+                       check=True)
+        return
     lib = repo.parent / "libacfutils"
     bp = (repo / "src/bp.c").read_text()
     driving = (repo / "src/driving.c").read_text()
