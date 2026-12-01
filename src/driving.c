@@ -436,7 +436,7 @@ next_seg_speed(const vehicle_t *veh, list_t *segs, const seg_t *next,
                                        next->backward, list_next(segs, next), NULL));
         } else {
             return (turn_run_speed(veh, segs,
-                                   rel_hdg(next->start_hdg, next->end_hdg),
+                                   fabs(rel_hdg(next->start_hdg, next->end_hdg)),
                                    next->turn.r, next->backward,
                                    list_next(segs, next), NULL));
         }
