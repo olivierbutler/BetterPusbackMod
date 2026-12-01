@@ -192,6 +192,35 @@ lowering animation because their parking-brake pressure is also reported as
 pedal pressure. Parking-brake loss restores BPB's hold. There is no
 timeout-based disconnect; use **Abort pushback** if an input never clears.
 
+### Pushback speed
+
+The separate **Pushback speed** selection, directly below Fast Ground
+Handling, offers **Normal (1x)**, **1.5x** and **2x**. Normal is the default.
+Choose **Save preferences** to keep the value across restarts. It applies to
+the next operation, not an operation already underway, and works independently
+of Fast Ground Handling, interface choice and saved-route preferences.
+Known active shared-cockpit connections retain normal speed. A movement fault
+stops automatic driving; use Stop to end from a stationary hold, or Abort.
+
+The selection speeds up movement along an automatic route, including turns,
+acceleration and deceleration. X-Plane's simulation rate does not change.
+It also applies to automatic Emergency Tow, but not manual towing, tug
+approach/departure, lifting or disconnect. Parking-brake checks and the
+handoff are unchanged. The factor applies to driving, not waiting for
+clearance or the pilot. Grip and braking distance can limit the time saved.
+Normal (1x) uses the original driving path.
+
+Saving/reloading preferences is blocked until the operation has fully ended,
+including after Stop while the tug is still disconnecting. A reload request
+that becomes unsafe before execution is discarded, not deferred until later.
+
+Diagnostic telemetry's existing `effective_max_*_speed_mps` values describe
+longitudinal cruising limits before dynamic limits, not guaranteed actual or
+tug speeds. Slave-side values are local and do not synchronize the master's
+factor. Distribution builds keep runtime telemetry disabled by default.
+When diagnostic recording is enabled, a changed movement profile starts a new
+CSV segment so its metadata stays correct across automatic/manual switches.
+
 ## 5. Saved routes
 
 The default-off **Legacy route recall** preference selects the original

@@ -145,6 +145,14 @@ with a mechanically locked/common brake retain the normal BPB hold through the
 immediate lowering animation because their selected parking brake legitimately
 retains master-cylinder pressure. Losing the parking brake restores BPB's hold.
 
+**Pushback speed** is an independent global preference below Fast Ground
+Handling: Normal (1x), 1.5x or 2x, with Normal as the default. Save preferences
+to retain the selection; it is captured when the next operation starts.
+It speeds up automatic towing and pushback, including curves, acceleration
+and deceleration. X-Plane's simulation speed and parking-brake checks do
+not change. Manual towing, tug approach/departure and handling animations
+are not sped up. Grip and braking distance can limit the time saved.
+
 The old **Classic Mode** preset is retired. Existing enabled Classic settings
 are migrated once to Legacy magic squares, automatic completion, marshaller
 off and Legacy route recall on; existing explicit values of the new settings
