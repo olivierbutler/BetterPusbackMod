@@ -1350,3 +1350,66 @@ msgstr  ""
 #: src/xplane.c:1518 src/xplane.c:1525
 msgid   "Ground Operations: Expand/Collapse"
 msgstr  ""
+
+msgid "Skip artificial ground handling waits and animations, including disconnect after parking brake set. Does not change towing speed; use Pushback speed separately. Brake checks remain unchanged."
+msgstr ""
+
+msgid "Automatic movement stopped"
+msgstr ""
+
+msgid "Invalid fast steering sample"
+msgstr ""
+
+msgid "Nose gear lost ground contact"
+msgstr ""
+
+msgid "Invalid fast force sample"
+msgstr ""
+
+msgid "Missing nose gear steering sample"
+msgstr ""
+
+msgid "Fast pushback stopped: no forward progress"
+msgstr ""
+
+msgid "Fast pushback stopped: no valid braking envelope"
+msgstr ""
+
+msgid "Fast pushback stopped: braking envelope exceeded"
+msgstr ""
+
+msgid "Fast pushback stopped: aircraft not decelerating"
+msgstr ""
+
+msgid "Fast pushback stopped: invalid braking observation"
+msgstr ""
+
+msgid "Fast pushback stopped: invalid route command"
+msgstr ""
+
+msgid "Fast pushback stopped: simulator clock reset"
+msgstr ""
+
+msgid "Fast pushback stopped: invalid motion sample or time gap"
+msgstr ""
+
+msgid "Fast pushback stopped: shared cockpit connected"
+msgstr ""
+
+msgid "Fast pushback stopped: invalid measured motion"
+msgstr ""
+
+msgid "Pushback speed"
+msgstr ""
+
+msgid "Normal (1x)"
+msgstr ""
+
+msgid "1.5x"
+msgstr ""
+
+msgid "2x"
+msgstr ""
+
+msgid "Speeds up automatic pushback and towing, including turns, acceleration and deceleration. Does not change simulator speed, manual towing, ground handling or parking-brake checks. Saved changes apply to the next operation."
+msgstr ""
