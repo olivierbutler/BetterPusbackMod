@@ -39,8 +39,7 @@ ground_ops_presentation_t
 ground_ops_startup_presentation(int saved_presentation,
     int saved_last_visible)
 {
-    if (saved_presentation == GROUND_OPS_PRESENTATION_ORB ||
-        saved_presentation == GROUND_OPS_PRESENTATION_PANEL) {
+    if (ground_ops_presentation_valid(saved_presentation)) {
         return ((ground_ops_presentation_t)saved_presentation);
     }
     if (saved_last_visible == GROUND_OPS_PRESENTATION_ORB ||
