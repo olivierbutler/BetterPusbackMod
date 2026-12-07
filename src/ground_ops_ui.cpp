@@ -1303,6 +1303,8 @@ load_preferences(void)
 {
     int saved_mode = GROUND_OPS_WINDOW_FLOAT;
     int saved_size = GROUND_OPS_UI_SIZE_STANDARD;
+    int saved_presentation = GROUND_OPS_PRESENTATION_ORB;
+    int saved_last_visible = GROUND_OPS_PRESENTATION_ORB;
 
     /* Interface selection is owned by xplane.c and survives UI reinitialization. */
     captions_enabled = B_TRUE;
@@ -1315,8 +1317,18 @@ load_preferences(void)
         saved_size = GROUND_OPS_UI_SIZE_STANDARD;
     }
     ground_ops_ui_size_set(static_cast<ground_ops_ui_size_t>(saved_size));
-    presentation = GROUND_OPS_PRESENTATION_ORB;
-    last_visible_presentation = presentation;
+    (void)conf_get_i(bp_conf, "ground_ops_presentation",
+        &saved_presentation);
+    (void)conf_get_i(bp_conf, "ground_ops_last_visible_presentation",
+        &saved_last_visible);
+    presentation = ground_ops_startup_presentation(saved_presentation,
+        saved_last_visible);
+    last_visible_presentation =
+        (saved_last_visible == GROUND_OPS_PRESENTATION_ORB ||
+        saved_last_visible == GROUND_OPS_PRESENTATION_PANEL) ?
+        static_cast<ground_ops_presentation_t>(saved_last_visible) :
+        (presentation == GROUND_OPS_PRESENTATION_HIDDEN ?
+        GROUND_OPS_PRESENTATION_ORB : presentation);
     if (conf_get_i(bp_conf, "ground_ops_window_mode", &saved_mode) &&
         ground_ops_window_mode_valid(saved_mode)) {
         window_mode = static_cast<ground_ops_window_mode_t>(saved_mode);
@@ -1749,10 +1761,8 @@ process_action(UiAction action)
     case UiAction::RestoreStartupPresentation:
         if (!aircraft_eligible)
             break;
-        if (presentation == GROUND_OPS_PRESENTATION_ORB)
-            (void)create_window(GROUND_OPS_PRESENTATION_ORB);
-        else
-            (void)create_window(GROUND_OPS_PRESENTATION_PANEL);
+        if (presentation != GROUND_OPS_PRESENTATION_HIDDEN)
+            (void)create_window(presentation);
         break;
     case UiAction::Hide:
         hide_window("hidden");
