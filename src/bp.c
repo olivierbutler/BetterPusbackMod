@@ -1936,7 +1936,7 @@ turn_nosewheel(double req_steer) {
                         bp_ls.tug->veh.max_steer);
         speed = ang_vel_speed_limit(&bp_ls.tug->veh, tug_steer,
                                     bp_ls.tug->pos.spd);
-        if (speed < bp_ls.tug->pos.spd)
+        if (fabs(speed) < fabs(bp_ls.tug->pos.spd))
             tug_steer *= speed / bp_ls.tug->pos.spd;
         tug_set_steering(bp_ls.tug, tug_steer, bp.d_t);
     }
@@ -1992,7 +1992,9 @@ static double
 tug_speed(void) {
     vect2_t v = VECT2(DEG2RAD(bp.d_pos.hdg / bp.d_t) * bp.veh.wheelbase,
                       bp.cur_pos.spd);
-    vect2_t u = hdg2dir(dr_getf(&drs.tire_steer_cmd));
+    double steer;
+    VERIFY3S(dr_getvf(&drs.tire_steer_cmd, &steer, bp.acf.nw_i, 1), ==, 1);
+    vect2_t u = hdg2dir(steer);
     return (vect2_dotprod(u, v));
 }
 
@@ -2892,7 +2894,7 @@ bp_fini(void) {
 }
 
 static bool_t
-nearing_end(void) {
+nearing_end(const vehicle_pos_t *pos) {
     double long_displ;
     seg_t *seg = list_head(&bp.segs);
     vect2_t end_dir, end2acf;
@@ -2903,7 +2905,10 @@ nearing_end(void) {
     end_dir = hdg2dir(seg->end_hdg);
     if (seg->backward)
         end_dir = vect2_neg(end_dir);
-    end2acf = vect2_sub(bp.cur_pos.pos, seg->end_pos);
+    /* Match the fixed-axle position used for route segment completion. */
+    vect2_t fixed_pos = bp.veh.use_rear_pos ? vect2_add(pos->pos,
+        vect2_scmul(hdg2dir(pos->hdg), bp.veh.fixed_z_off)) : pos->pos;
+    end2acf = vect2_sub(fixed_pos, seg->end_pos);
     long_displ = vect2_dotprod(end_dir, end2acf);
     return (long_displ > -NEARING_END_THRESHOLD);
 }
@@ -3087,7 +3092,7 @@ bp_run_push(bool_t hold_requested) {
 
             bp_telem.route_steer_cmd_deg = steer;
             telemetry_route_tracking(seg, &corr_pos);
-            if (!nearing_end()) {
+            if (!nearing_end(&corr_pos)) {
                 bp_telem.applied_steer_cmd_deg = steer;
                 turn_nosewheel(steer);
             } else {
