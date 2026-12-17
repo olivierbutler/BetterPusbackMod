@@ -7,6 +7,7 @@ import hashlib
 import re
 import subprocess
 import tempfile
+from trace_source import without_trace
 
 
 def function(source, name):
@@ -30,7 +31,7 @@ def function(source, name):
 
 
 repo = Path(__file__).resolve().parent.parent
-source = (repo / "src/bp.c").read_text()
+source = without_trace((repo / "src/bp.c").read_text())
 header = (repo / "src/bp.h").read_text()
 plugin = (repo / "src/xplane.c").read_text()
 metadata = source[source.index("/* Stable semantic values"):

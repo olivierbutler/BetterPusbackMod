@@ -76,6 +76,9 @@
 #include "msg.h"
 #include "post_push_automation.h"
 #include "telemetry.h"
+/* BP_TRACE_BEGIN */
+#include "trace.h"
+/* BP_TRACE_END */
 #include "wing_walker_logic.h"
 #include "xplane.h"
 
@@ -1425,6 +1428,101 @@ telemetry_stop(void)
     telemetry_begin_frame();
 }
 
+/* BP_TRACE_BEGIN */
+static void
+trace_begin_frame(void)
+{
+    bp_trace_begin();
+    if (!bp_trace_enabled())
+        return;
+    bp_trace_observation_t *o = bp_trace_observation();
+    static dr_t p, q, r;
+    static bool_t found;
+    if (!found)
+        found = dr_find(&p, "sim/flightmodel/position/P") &&
+            dr_find(&q, "sim/flightmodel/position/Q") &&
+            dr_find(&r, "sim/flightmodel/position/R");
+    if (found) {
+        o->body_p = dr_getf(&p);
+        o->body_q = dr_getf(&q);
+        o->body_r = dr_getf(&r);
+    }
+    dr_getvf(&drs.quaternion, o->q_before, 0, 4);
+    o->heading_delta = bp.d_pos.hdg;
+    o->step_before = bp.step;
+    o->wheelbase = bp.veh.wheelbase;
+    o->nose_gear_z = bp.acf.nw_z;
+    if (bp_ls.tug != NULL) {
+        o->tug_hdg_before_run = bp_ls.tug->pos.hdg;
+        o->tug_speed_before_run = bp_ls.tug->pos.spd;
+    }
+}
+
+static void
+trace_record_frame(void)
+{
+    if (!bp_trace_enabled() || bp_ls.tug == NULL)
+        return;
+    bp_telemetry_sample_t s = {0};
+    seg_t *seg = list_head(&bp.segs);
+    bp_trace_observation_t *o = bp_trace_observation();
+    s.sim_time_s = bp.cur_t;
+    s.step = bp.step;
+    s.step_name = telemetry_step_name(bp.step);
+    s.segment_type = "none";
+    s.segment_backward = -1;
+    s.segment_end_distance_m = s.segment_end_heading_deg = s.segment_radius_m = NAN;
+    if (seg != NULL) {
+        s.segment_type = seg->type == SEG_TYPE_TURN ? "turn" : "straight";
+        s.segment_backward = seg->backward;
+        s.segment_end_distance_m = vect2_dist(bp.cur_pos.pos, seg->end_pos);
+        s.segment_end_heading_deg = seg->end_hdg;
+        s.segment_radius_m = seg->type == SEG_TYPE_TURN ? seg->turn.r : NAN;
+        o->segment_start_x = seg->start_pos.x;
+        o->segment_start_z = seg->start_pos.y;
+        o->segment_start_hdg = seg->start_hdg;
+        o->segment_end_x = seg->end_pos.x;
+        o->segment_end_z = seg->end_pos.y;
+    }
+    s.aircraft_x_m = bp.cur_pos.pos.x;
+    s.aircraft_z_m = bp.cur_pos.pos.y;
+    s.aircraft_heading_deg = bp.cur_pos.hdg;
+    s.aircraft_speed_mps = bp.cur_pos.spd;
+    s.aircraft_yaw_rate_dps = bp.d_t > 0 ? bp.d_pos.hdg / bp.d_t : NAN;
+    s.tug_x_m = bp_ls.tug->pos.pos.x;
+    s.tug_z_m = bp_ls.tug->pos.pos.y;
+    s.tug_heading_deg = bp_ls.tug->pos.hdg;
+    s.tug_speed_mps = bp_ls.tug->pos.spd;
+    s.tug_steer_deg = bp_ls.tug->cur_steer;
+    s.nosewheel_steer_deg = NAN;
+    dr_getvf(&drs.tire_steer_cmd, &s.nosewheel_steer_deg, bp.acf.nw_i, 1);
+    static dr_t actual;
+    if (dr_find(&actual, "sim/flightmodel2/gear/tire_steer_actual_deg"))
+        dr_getvf(&actual, &o->nosewheel_actual_deg, bp.acf.nw_i, 1);
+    s.route_steer_cmd_deg = bp_telem.route_steer_cmd_deg;
+    s.nosewheel_steer_request_deg = bp_telem.nosewheel_steer_request_deg;
+    s.target_speed_raw_mps = bp_telem.target_speed_raw_mps;
+    s.target_speed_limited_mps = bp_telem.target_speed_limited_mps;
+    s.applied_force_n = bp.last_force;
+    s.force_limit_n = bp_telem.force_limit_n;
+    s.frame_dt_s = bp.d_t;
+    s.motion_factor = bp_telem.frame_factor;
+    s.motion_limit_mps = bp_telem.motion_limit_mps;
+    s.motion_requested_force_n = bp_telem.motion_requested_force_n;
+    s.motion_distance_m = bp_telem.motion_distance_m;
+    s.motion_decel_mps2 = bp_telem.motion_decel_mps2;
+    s.motion_reaction_s = bp_telem.motion_reaction_s;
+    s.motion_fault_reason = motion.fault;
+    s.route_reference_x_m = bp_telem.route_reference_x_m;
+    s.route_reference_z_m = bp_telem.route_reference_z_m;
+    s.route_cross_track_m = bp_telem.route_cross_track_m;
+    s.route_heading_error_deg = bp_telem.route_heading_error_deg;
+    s.left_brake_ratio = dr_getf(&drs.lbrake);
+    s.right_brake_ratio = dr_getf(&drs.rbrake);
+    s.parking_brake_set = pbrake_is_set();
+    bp_trace_submit(bp_xpdir, BP_PLUGIN_VERSION, bp_ls.tug->info->tug_name, &s);
+}
+/* BP_TRACE_END */
 /*
  * Checks if ANY engine of the aircraft is running.
  */
@@ -1977,6 +2075,9 @@ reorient_aircraft(double d_roll, double d_pitch, double d_hdg) {
            sin_psi_mod * cos_theta_mod * cos_phi_mod;
 
     dr_setvf(&drs.quaternion, q, 0, 4);
+/* BP_TRACE_BEGIN */
+    bp_trace_orientation(d_hdg, q);
+/* BP_TRACE_END */
 }
 
 /*
@@ -2072,6 +2173,10 @@ turn_nosewheel_fast(double request, double factor)
     bp_telem.nosewheel_steer_request_deg = request;
     if (fabs(spd) > 0.01)
         tug_set_steering(bp_ls.tug, steer, dt_motion);
+/* BP_TRACE_BEGIN */
+    if (fabs(spd) > 0.01)
+        bp_trace_steering(steer, dt_motion);
+/* BP_TRACE_END */
     dr_setvf(&drs.tire_steer_cmd, &nw, bp.acf.nw_i, 1);
     reorient_aircraft(0, 0, d_hdg);
     return;
@@ -2128,6 +2233,9 @@ turn_nosewheel(double req_steer) {
         if (fabs(speed) < fabs(bp_ls.tug->pos.spd))
             tug_steer *= speed / bp_ls.tug->pos.spd;
         tug_set_steering(bp_ls.tug, tug_steer, bp.d_t);
+/* BP_TRACE_BEGIN */
+        bp_trace_steering(tug_steer, bp.d_t);
+/* BP_TRACE_END */
     }
 
     dr_setvf(&drs.tire_steer_cmd, &cur_nw_steer, bp.acf.nw_i, 1);
@@ -2209,6 +2317,9 @@ push_at_speed_fast(double raw_target, double target, double max_accel,
         tug_set_TE_snd(bp_ls.tug, 0, bp.d_t);
         dr_setf(&drs.axial_force, 0);
         dr_setf(&drs.rot_force_N, 0);
+/* BP_TRACE_BEGIN */
+        bp_trace_force_clear();
+/* BP_TRACE_END */
         return (B_FALSE);
     }
     /* A steering or planner fault earlier this frame vetoes the stale
@@ -2253,6 +2364,9 @@ push_at_speed_fast(double raw_target, double target, double max_accel,
     dr_setf(&drs.axial_force, axial);
     dr_setf(&drs.rot_force_N, yaw);
     dr_setf(&drs.rot_force_M, pitch);
+/* BP_TRACE_BEGIN */
+    bp_trace_force(-fz, -fx * bp.acf.nw_z);
+/* BP_TRACE_END */
     bp.tug_weight_force = weight;
     bp.last_force = *applied = cmd.force;
     bp.motion_integral = cmd.integral;
@@ -2403,6 +2517,9 @@ push_at_speed(double targ_speed, double max_accel, bool_t allow_snd_ctl,
     dr_setf(&drs.axial_force, dr_getf(&drs.axial_force) - Fz);
     dr_setf(&drs.rot_force_N, dr_getf(&drs.rot_force_N) +
                               Fx * (-bp.acf.nw_z));
+/* BP_TRACE_BEGIN */
+    bp_trace_force(-Fz, Fx * (-bp.acf.nw_z));
+/* BP_TRACE_END */
 
     /*
      * The nose-down force moment is composed of two parts:
@@ -3495,6 +3612,9 @@ bp_run_push(bool_t hold_requested) {
             tug_set_TE_snd(bp_ls.tug, 0, bp.d_t);
             dr_setf(&drs.axial_force, 0);
             dr_setf(&drs.rot_force_N, 0);
+/* BP_TRACE_BEGIN */
+            bp_trace_force_clear();
+/* BP_TRACE_END */
             bp.last_force = 0;
             break;
         }
@@ -3526,8 +3646,14 @@ bp_run_push(bool_t hold_requested) {
             ref_pos.spd /= factor;
             dt *= factor;
         }
+/* BP_TRACE_BEGIN */
+        bp_trace_route_owner(1);
+/* BP_TRACE_END */
         bool_t driving = drive_segs(&ref_pos, &bp.veh, &bp.segs,
             &bp.last_mis_hdg, dt, &steer, &speed, &decel);
+/* BP_TRACE_BEGIN */
+        bp_trace_route_owner(0);
+/* BP_TRACE_END */
         if (driving) {
             if (factor > 1) {
                 if (!isfinite(steer) || !isfinite(speed))
@@ -3612,6 +3738,9 @@ bp_run_push_manual(void) {
         tug_set_TE_snd(bp_ls.tug, 0, bp.d_t);
         dr_setf(&drs.axial_force, 0);
         dr_setf(&drs.rot_force_N, 0);
+/* BP_TRACE_BEGIN */
+        bp_trace_force_clear();
+/* BP_TRACE_END */
         bp.last_force = 0;
         return (push_manual.active);
     }
@@ -3715,6 +3844,11 @@ bp_complete(void) {
         bp.step == PB_STEP_DRIVING_AWAY;
 
     nw_completed();
+/* BP_TRACE_BEGIN */
+    if (bp_started)
+        trace_record_frame();
+    bp_trace_end();
+/* BP_TRACE_END */
     telemetry_stop();
     motion_reset();
     /*
@@ -5575,6 +5709,9 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
     bp.d_pos.spd = bp.cur_pos.spd - bp.last_pos.spd;
     bp.d_t = bp.cur_t - bp.last_t;
     telemetry_begin_frame();
+/* BP_TRACE_BEGIN */
+    trace_begin_frame();
+/* BP_TRACE_END */
     if (factor > 1) {
         if (!isfinite(bp.d_pos.pos.x) || !isfinite(bp.d_pos.pos.y) ||
             !isfinite(bp.d_pos.spd) || !isfinite(bp.d_pos.hdg) ||
@@ -5582,6 +5719,9 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
             motion_discontinuity();
             motion_fault("Fast pushback stopped: invalid measured motion");
             nw_publish();
+/* BP_TRACE_BEGIN */
+            trace_record_frame();
+/* BP_TRACE_END */
             return (-1);
         }
         bp.motion_brake_force = NAN;
@@ -5599,12 +5739,24 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
             tug_run(bp_ls.tug, bp.d_t,
                 bp.step == PB_STEP_DRIVING_UP_CONNECT ||
                 bp.step == PB_STEP_MOVING_AWAY);
+/* BP_TRACE_BEGIN */
+        if (bp_trace_enabled()) {
+            bp_trace_observation()->tug_hdg_after_run = bp_ls.tug->pos.hdg;
+            bp_trace_observation()->tug_speed_after_run = bp_ls.tug->pos.spd;
+        }
+/* BP_TRACE_END */
         tug_anim(bp_ls.tug, bp.d_t, bp.cur_t);
 
         if (list_head(&bp_ls.tug->segs) == NULL &&
             bp.step >= PB_STEP_GRABBING &&
             bp.step <= PB_STEP_UNGRABBING)
             tug_pos_update(bp.cur_pos.pos, bp.cur_pos.hdg, B_FALSE);
+/* BP_TRACE_BEGIN */
+        if (bp_trace_enabled()) {
+            bp_trace_observation()->tug_hdg_after_anchor = bp_ls.tug->pos.hdg;
+            bp_trace_observation()->tug_speed_after_anchor = bp_ls.tug->pos.spd;
+        }
+/* BP_TRACE_END */
     }
 
     if (!slave_mode) {
@@ -5954,6 +6106,9 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
     }
 
     telemetry_record(B_FALSE);
+/* BP_TRACE_BEGIN */
+    trace_record_frame();
+/* BP_TRACE_END */
     bp.last_pos = bp.cur_pos;
     bp.last_t = bp.cur_t;
     dr_getvf(&drs.tire_steer_cmd, &bp.last_steer, bp.acf.nw_i, 1);
