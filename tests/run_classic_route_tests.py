@@ -60,12 +60,17 @@ call_tug = xplane[xplane.index("bool_t keep_legacy_plan ="):
 assert "bp_get_interface_mode" not in call_tug
 assert "bp_fast_ground_handling" not in call_tug
 
-# Keep the existing cache APIs unchanged; Classic uses its tolerant wrappers.
+# Keep cache selection and saving unchanged; loading now converts atomically.
 driving = (repo / "src/driving.c").read_text()
 original = subprocess.check_output(
     ["git", "show", "v1.13:src/driving.c"], cwd=repo, text=True)
-for name in ("route_load", "route_save"):
-    assert function(driving, name) == function(original, name), name
+assert function(driving, "route_save") == function(original, "route_save")
+old_load = function(original, "route_load")
+loop_start = old_load.index("        for (seg_t *seg =")
+expected_load = old_load.replace(block(old_load, loop_start),
+    '        if (!route_copy_local(&r->segs, segs))\n'
+    '            logMsg(BP_WARN_LOG "Saved route projection failed");')
+assert function(driving, "route_load") == expected_load
 upstream = subprocess.check_output(
     ["git", "show", "v1.14:src/driving.c"], cwd=repo, text=True)
 assert block(driving, driving.index("static int\nroute_table_compar")) == block(
@@ -92,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix="bpb-classic-routes-") as temp:
     (test_dir / "legacy_route_cache.inc").write_text("\n\n".join(
         function(driving, name) for name in (
             "legacy_route_matches", "legacy_route_find",
-            "route_save_legacy", "route_load_legacy")))
+            "route_save_legacy", "route_copy_local", "route_load_legacy")))
     binary = test_dir / "legacy-route-cache-test"
     subprocess.run([
         os.environ.get("CC", "cc"), "-std=c99", "-Wall", "-Wextra", "-Werror",
