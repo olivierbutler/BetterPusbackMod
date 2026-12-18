@@ -41,6 +41,9 @@
 
 #include "airport_cache_manifest.h"
 #include "bp.h"
+/* BP_TRACE_BEGIN */
+#include "trace.h"
+/* BP_TRACE_END */
 #include "bp_cam.h"
 #include "cab_view.h"
 #include "cfg.h"
@@ -198,6 +201,38 @@ static dr_t pb_set_remote_dr, pb_set_override_dr;
 static dr_cfg_t pb_set_remote_dr_cfg, pb_set_override_dr_cfg;
 static dr_t bp_groud_crew_audio_volume_dr;
 static dr_t wing_walker_signal_dr;
+/* BP_TRACE_BEGIN */
+static dr_t trace_enabled_dr, trace_status_dr, trace_dropped_dr;
+static int trace_enabled_value, trace_status_value, trace_dropped_value;
+
+static void
+trace_enabled_write(dr_t *dr, void *value)
+{
+    UNUSED(dr);
+    *(int *)value = bp_trace_set_enabled(*(int *)value);
+}
+
+static void
+trace_enabled_read(dr_t *dr, void *value)
+{
+    UNUSED(dr);
+    *(int *)value = bp_trace_enabled();
+}
+
+static void
+trace_status_read(dr_t *dr, void *value)
+{
+    UNUSED(dr);
+    *(int *)value = bp_trace_status();
+}
+
+static void
+trace_dropped_read(dr_t *dr, void *value)
+{
+    UNUSED(dr);
+    *(int *)value = bp_trace_dropped();
+}
+/* BP_TRACE_END */
 float bp_ground_crew_audio_volume ;
 static float wing_walker_signal_value;
 bool_t bp_started = B_FALSE;
@@ -1329,6 +1364,20 @@ XPluginStart(char *name, char *sig, char *desc)
 //    pb_set_override_dr.write_cb = pb_set_override_cb;
 
     XPLMGetVersions(&bp_xp_ver, &bp_xplm_ver, &bp_host_id);
+/* BP_TRACE_BEGIN */
+    dr_cfg_t trace_cfg = {.writable = B_TRUE,
+        .write_cb = trace_enabled_write, .read_cb = trace_enabled_read};
+    dr_create_i_cfg(&trace_enabled_dr, &trace_enabled_value, trace_cfg,
+        "bp/diagnostics/trace_enabled");
+    trace_cfg.writable = B_FALSE;
+    trace_cfg.write_cb = NULL;
+    trace_cfg.read_cb = trace_status_read;
+    dr_create_i_cfg(&trace_status_dr, &trace_status_value, trace_cfg,
+        "bp/diagnostics/trace_status");
+    trace_cfg.read_cb = trace_dropped_read;
+    dr_create_i_cfg(&trace_dropped_dr, &trace_dropped_value, trace_cfg,
+        "bp/diagnostics/trace_dropped_samples");
+/* BP_TRACE_END */
 
     reload_floop_ID = XPLMCreateFlightLoop(&reload_floop);
 
@@ -1338,6 +1387,12 @@ XPluginStart(char *name, char *sig, char *desc)
 PLUGIN_API void
 XPluginStop(void)
 {
+/* BP_TRACE_BEGIN */
+    bp_trace_shutdown();
+    dr_delete(&trace_enabled_dr);
+    dr_delete(&trace_status_dr);
+    dr_delete(&trace_dropped_dr);
+/* BP_TRACE_END */
     ground_ops_ui_fini();
     cfg_cleanup();
     bp_conf_fini();
@@ -1597,6 +1652,9 @@ errout:
 static void
 bp_priv_disable(void)
 {
+/* BP_TRACE_BEGIN */
+    bp_trace_reset();
+/* BP_TRACE_END */
     bp_nosewheel_status_invalidate(BP_NW_PROVIDER_DISABLED);
     if (!inited)
         return;
