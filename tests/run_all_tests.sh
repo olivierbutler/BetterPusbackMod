@@ -38,6 +38,7 @@ python3 "$test_dir/run_nosewheel_status_tests.py"
 
 printf 'Running optional legacy route recall/save regression tests\n'
 python3 "$test_dir/run_classic_route_tests.py"
+python3 "$test_dir/run_route_projection_tests.py"
 
 printf 'Running feature integration and preference migration tests\n'
 python3 "$test_dir/run_feature_integration_tests.py"

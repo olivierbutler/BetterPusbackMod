@@ -176,7 +176,8 @@ bool_t drive_route_envelope(const vehicle_pos_t *pos, const vehicle_t *veh,
 
 double ang_vel_speed_limit(const vehicle_t *veh, double steer, double speed);
 
-void seg_world2local(seg_t *seg);
+/* Failure leaves all fields unchanged; already-local segments are untouched. */
+bool_t seg_world2local(seg_t *seg);
 
 void seg_local2world(seg_t *seg);
 
