@@ -35,11 +35,18 @@
 #include <acfutils/math.h>
 #include <acfutils/safe_alloc.h>
 #include <acfutils/time.h>
+/* BP_TUG_SELECTION_BEGIN */
+#include <acfutils/intl.h>
+/* BP_TUG_SELECTION_END */
 
 #include "cfg.h"
 #include "driving.h"
 #include "tug.h"
 #include "xplane.h"
+/* BP_TOWBAR_BEGIN */
+#include "emergency_tow.h"
+#include "bp.h"
+/* BP_TOWBAR_END */
 
 #define    TUG_STEER_RATE        40    /* deg/s */
 #define    TUG_FAST_STEER_RATE    50    /* deg/s */
@@ -90,6 +97,10 @@ typedef enum {
     ANIM_TUG_POS_X,
     ANIM_TUG_POS_Y,
     ANIM_TUG_POS_Z,
+/* BP_TOWBAR_BEGIN */
+    ANIM_TOWBAR_YAW,
+    ANIM_TOWBAR_PITCH,
+/* BP_TOWBAR_END */
     TUG_NUM_ANIMS
 } anim_t;
 
@@ -185,6 +196,10 @@ static anim_info_t anim[TUG_NUM_ANIMS] = {
         {.name = "bp/anim/tug_pos_x"},
         {.name = "bp/anim/tug_pos_y"},
         {.name = "bp/anim/tug_pos_z"}
+/* BP_TOWBAR_BEGIN */
+        , {.name = "bp/anim/towbar_yaw_deg"}
+        , {.name = "bp/anim/towbar_pitch_deg"}
+/* BP_TOWBAR_END */
 };
 
 static const char *tug_dr_list[TUG_NUM_ANIMS + 1] = {
@@ -207,6 +222,10 @@ static const char *tug_dr_list[TUG_NUM_ANIMS + 1] = {
         "bp/anim/tug_pos_x",
         "bp/anim/tug_pos_y",
         "bp/anim/tug_pos_z",
+/* BP_TOWBAR_BEGIN */
+        "bp/anim/towbar_yaw_deg",
+        "bp/anim/towbar_pitch_deg",
+/* BP_TOWBAR_END */
         NULL
 };
 
@@ -585,6 +604,9 @@ tug_info_read(const char *tugdir, const char *tug_name, const char *icao,
     ti->max_TE = NAN;
     ti->plat_z = NAN;
     ti->plat_h = NAN;
+/* BP_TOWBAR_BEGIN */
+    ti->bar = (bp_bar_geometry_t){NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN};
+/* BP_TOWBAR_END */
     ti->sort_rand = crc64_rand();
 
     /* set some defaults */
@@ -699,6 +721,20 @@ tug_info_read(const char *tugdir, const char *tug_name, const char *icao,
             READ_NUMBER("%lf", "plat_z", &ti->plat_z);
         } else if (strcmp(option, "plat_h") == 0) {
             READ_NUMBER("%lf", "plat_h", &ti->plat_h);
+/* BP_TOWBAR_BEGIN */
+        } else if (strcmp(option, "towbar_hitch") == 0) {
+            READ_NUMBER("%lf", "towbar_hitch(z)", &ti->bar.hitch_z);
+            READ_NUMBER("%lf", "towbar_hitch(h)", &ti->bar.hitch_h);
+        } else if (strcmp(option, "towbar_pin") == 0) {
+            READ_NUMBER("%lf", "towbar_pin(z)", &ti->bar.pin_z);
+            READ_NUMBER("%lf", "towbar_pin(y)", &ti->bar.pin_y);
+        } else if (strcmp(option, "towbar_pitch_range") == 0) {
+            READ_NUMBER("%lf", "towbar_pitch_range(min)", &ti->bar.min_pitch);
+            READ_NUMBER("%lf", "towbar_pitch_range(max)", &ti->bar.max_pitch);
+            READ_NUMBER("%lf", "towbar_pitch_range(carry)", &ti->bar.carry_pitch);
+        } else if (strcmp(option, "towbar_max_yaw") == 0) {
+            READ_NUMBER("%lf", "towbar_max_yaw", &ti->bar.max_yaw);
+/* BP_TOWBAR_END */
         } else if (strcmp(option, "arpt") == 0) {
             READ_FILENAME("arpt", ti->arpt);
         } else if (strcmp(option, "engine_snd") == 0) {
@@ -736,6 +772,10 @@ tug_info_read(const char *tugdir, const char *tug_name, const char *icao,
                 ti->lift_type = LIFT_GRAB;
             } else if (strcmp(type, "winch") == 0) {
                 ti->lift_type = LIFT_WINCH;
+/* BP_TOWBAR_BEGIN */
+            } else if (strcmp(type, "towbar") == 0) {
+                ti->lift_type = LIFT_TOWBAR;
+/* BP_TOWBAR_END */
             } else {
                 logMsg(BP_ERROR_LOG "Malformed tug config file %s: invalid "
                        "value \"%s\" for \"lift_type\" (expected "
@@ -830,6 +870,21 @@ tug_info_read(const char *tugdir, const char *tug_name, const char *icao,
         goto errout;
     }
     VALIDATE_TUG_REAL(ti->min_nlg_len, "min_nlg_len");
+/* BP_TOWBAR_BEGIN */
+    if (ti->lift_type == LIFT_TOWBAR) {
+        double p;
+        VALIDATE_TUG(!bp_bar_geometry_valid(&ti->bar, ti->rear_z) ||
+            !isfinite(ti->front_z) || ti->front_z <= ti->rear_z ||
+            !isfinite(ti->height) || !isfinite(ti->max_steer) ||
+            ti->max_steer > 35 || ti->lift_height != 0 ||
+            !isfinite(ti->apch_dist) ||
+            ti->apch_dist <= -ti->bar.hitch_z + ti->bar.pin_z ||
+            !bp_bar_pitch(&ti->bar, ti->height, ti->min_tirrad, &p) ||
+            !bp_bar_pitch(&ti->bar, ti->height, ti->max_tirrad, &p) ||
+            ti->anim_debug || ti->quick_debug || ti->drive_debug,
+            "towbar geometry");
+    } else
+/* BP_TOWBAR_END */
     VALIDATE_TUG_REAL(ti->lift_height, "lift_height");
     VALIDATE_TUG_REAL_NAN(ti->apch_dist, "apch_dist");
     VALIDATE_TUG_REAL_NAN(ti->max_TE, "max_TE");
@@ -868,6 +923,40 @@ tug_info_read(const char *tugdir, const char *tug_name, const char *icao,
     return (NULL);
 }
 
+/* BP_TOWBAR_BEGIN */
+static bool_t
+tug_towbar_compatible(const tug_info_t *ti, double tirrad, unsigned gear_type)
+{
+    double pitch;
+
+    return (!bp_coupling_active() && !emergency_tow_is_active() &&
+        gear_type < 32 &&
+        bp_bar_pitch(&ti->bar, ti->height, tirrad, &pitch) &&
+        bp_bar_compatible(bp_bar_span(&ti->bar, pitch),
+            ti->rear_z - ti->bar.hitch_z, bp.veh.wheelbase,
+            ti->front_z - ti->rear_z, BP_BAR_RAD(fmin(bp.veh.max_steer, 80)),
+            BP_BAR_RAD(ti->max_steer), BP_BAR_RAD(ti->bar.max_yaw)));
+}
+/* BP_TOWBAR_END */
+/* BP_TUG_SELECTION_BEGIN */
+static const char *
+tug_requested_model(void)
+{
+    const char *requested = bp_selected_tug_model();
+    if (requested == NULL || bp_coupling_active() || emergency_tow_is_active())
+        return (NULL);
+    return (requested);
+}
+
+const char *
+tug_unavailable_message(void)
+{
+    if (tug_requested_model() != NULL)
+        return (_("Selected tug model is unavailable or incompatible. "
+            "Select Automatic in BetterPushback preferences."));
+    return (_("Pushback failure: no suitable tug for your aircraft."));
+}
+/* BP_TUG_SELECTION_END */
 static tug_info_t *
 tug_info_select(double mtow, double ng_len, double tirrad, unsigned gear_type,
                 const char *arpt, const char *airline, char **reason) {
@@ -878,12 +967,19 @@ tug_info_select(double mtow, double ng_len, double tirrad, unsigned gear_type,
     tug_info_t *ti, *ti_oth;
     void *cookie = NULL;
     size_t cap = 0;
+/* BP_TUG_SELECTION_BEGIN */
+    const char *requested = tug_requested_model();
+/* BP_TUG_SELECTION_END */
 
     if (reason != NULL) {
         ASSERT3P(*reason, ==, NULL);
         append_format(reason, &cap, "ACF: mtow: %.0f nlg_len: %.2f "
                                     "tirrad: %.3f gear_type: %u icao: %s\n", mtow, ng_len,
                       tirrad, gear_type, arpt != NULL ? arpt : "(nil)");
+/* BP_TUG_SELECTION_BEGIN */
+        if (requested != NULL)
+            append_format(reason, &cap, "Requested tug: %s\n", requested);
+/* BP_TUG_SELECTION_END */
     }
 
     tugdir = mkpathname(bp_xpdir, bp_plugindir, "objects", "tugs", NULL);
@@ -907,11 +1003,27 @@ tug_info_select(double mtow, double ng_len, double tirrad, unsigned gear_type,
         if ((dot = strrchr(de->d_name, '.')) == NULL ||
             strcmp(&dot[1], "tug") != 0)
             continue;
+/* BP_TUG_SELECTION_BEGIN */
+        if (requested != NULL && strcmp(de->d_name, requested) != 0)
+            continue;
+/* BP_TUG_SELECTION_END */
 
         tugpath = mkpathname(tugdir, de->d_name, NULL);
         ti = tug_info_read(tugpath, de->d_name, arpt, airline);
+/* BP_TOWBAR_BEGIN */
+        if (ti != NULL && ti->lift_type == LIFT_TOWBAR &&
+            !tug_towbar_compatible(ti, tirrad, gear_type)) {
+            if (reason != NULL)
+                append_format(reason, &cap, "%s: REJECT (towbar geometry "
+                    "or unsupported operating mode)\n", de->d_name);
+            tug_info_free(ti);
+            free(tugpath);
+            continue;
+        }
+/* BP_TOWBAR_END */
         /* A debug flag means we always pick this tug. */
-        if (ti != NULL && (ti->anim_debug || ti->drive_debug ||
+        if (requested == NULL && ti != NULL &&
+            (ti->anim_debug || ti->drive_debug ||
                            ti->quick_debug)) {
             free(tugpath);
             goto out;
@@ -944,9 +1056,20 @@ tug_info_select(double mtow, double ng_len, double tirrad, unsigned gear_type,
             if (reason != NULL)
                 append_format(reason, &cap, "ACCEPT\n");
             avl_add(&tis, ti);
+/* BP_TOWBAR_BEGIN */
+            ti = NULL; /* The selection tree now owns this candidate. */
+/* BP_TOWBAR_END */
         } else if (reason != NULL) {
             append_format(reason, &cap, "REJECT\n");
         }
+/* BP_TOWBAR_BEGIN */
+        if (ti != NULL && ti->lift_type == LIFT_TOWBAR)
+            tug_info_free(ti);
+/* BP_TOWBAR_END */
+/* BP_TUG_SELECTION_BEGIN */
+        else if (ti != NULL && requested != NULL)
+            tug_info_free(ti);
+/* BP_TUG_SELECTION_END */
         free(tugpath);
     }
     free(tugdir);
@@ -1209,6 +1332,12 @@ tug_alloc_common(tug_info_t *ti, double tirrad) {
     tug->tirrad = tirrad;
 
     tug->veh.wheelbase = MAX(TUG_WHEELBASE(tug), TUG_MIN_WHEELBASE);
+/* BP_TOWBAR_BEGIN */
+    if (ti->lift_type == LIFT_TOWBAR) {
+        tug->veh.wheelbase = ti->front_z - ti->rear_z;
+        tug->bar.pitch = BP_BAR_RAD(ti->bar.carry_pitch);
+    }
+/* BP_TOWBAR_END */
     tug->veh.fixed_z_off = tug->info->rear_z;
     tug->veh.max_steer = tug->info->max_steer;
     tug->veh.max_fwd_spd = tug->info->max_fwd_speed;
@@ -1336,6 +1465,12 @@ tug_alloc_man(const char *tug_name, double tirrad, const char *arpt,
     free(tug_path);
     if (ti == NULL)
         return (NULL);
+/* BP_TOWBAR_BEGIN */
+    if (ti->lift_type == LIFT_TOWBAR) {
+        tug_info_free(ti);
+        return (NULL);
+    }
+/* BP_TOWBAR_END */
 
     return (tug_alloc_common(ti, tirrad));
 }
@@ -1349,8 +1484,7 @@ tug_alloc_auto(double mtow, double ng_len, double tirrad, unsigned gear_type,
                                      airline, &reason);
     if (ti == NULL) {
         logMsg(BP_ERROR_LOG "Failed to find a tug for you, reason:\n%s", reason);
-        XPLMSpeakString("Pushback failure: no suitable tug for "
-                        "your aircraft.");
+        XPLMSpeakString(tug_unavailable_message());
         free(reason);
         return (NULL);
     }
@@ -1632,6 +1766,12 @@ tug_draw(tug_t *tug, double cur_t) {
     ASSERT(tug != NULL);
     if (tug->tug == NULL)
         return;
+/* BP_TOWBAR_BEGIN */
+    if (tug->info->lift_type == LIFT_TOWBAR) {
+        anim[ANIM_TOWBAR_YAW].value = BP_BAR_DEG(tug->bar.b);
+        anim[ANIM_TOWBAR_PITCH].value = BP_BAR_DEG(tug->bar.pitch);
+    }
+/* BP_TOWBAR_END */
     probe = XPLMCreateProbe(xplm_ProbeY);
 
     /* X-Plane's Z axis is inverted to ours */

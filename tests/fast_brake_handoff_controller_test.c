@@ -6,6 +6,7 @@
 #include "fast_brake_handoff.h"
 #include "handling_timing.h"
 #include "pushback_step.h"
+#include "towbar_kinematics.h"
 
 typedef bool bool_t;
 typedef int XPLMCommandRef;
@@ -28,6 +29,7 @@ typedef struct { double value; } test_dr_t;
 #define MSG_DISCO 1
 #define LIFT_GRAB 0
 #define LIFT_WINCH 1
+#define LIFT_TOWBAR 2
 
 static struct {
     double cur_t, step_start_t, last_voice_t;
@@ -43,7 +45,7 @@ static struct {
     bool pbrake_is_custom;
 } drs;
 typedef struct { int lift_type; double lift_height; } test_tug_info_t;
-typedef struct { test_tug_info_t *info; } test_tug_t;
+typedef struct { test_tug_info_t *info; bp_bar_state_t bar; } test_tug_t;
 static test_tug_info_t tug_info;
 static test_tug_t tug;
 static struct { test_tug_t *tug; void *wing_walker; } bp_ls;
@@ -53,6 +55,7 @@ static bool pb_set_override, pb_set_remote, op_complete;
 static bool bp_started, bp_connected, late_plan_requested, plan_complete;
 static unsigned brake_writes, zero_writes, reconnect_notifications;
 static unsigned geometry_writes, te_releases, done_notifications;
+static unsigned leg_writes;
 static double pilot_left, pilot_right;
 static const char *bp_hint_status_str;
 
@@ -74,7 +77,7 @@ static void dr_setf(test_dr_t *dr, double value)
 static void dr_seti(test_dr_t *dr, int value) { dr->value = value; }
 static void logMsg(const char *format, ...) { UNUSED(format); }
 static void dr_setvf(test_dr_t *dr, double *value, int offset, int count)
-{ UNUSED(dr); UNUSED(value); UNUSED(offset); UNUSED(count); }
+{ if (dr == &drs.leg_len) leg_writes++; UNUSED(value); UNUSED(offset); UNUSED(count); }
 static bool_t bp_fast_ground_handling(void) { return fast; }
 static double artificial_delay(double value)
 { return bp_handling_duration(value, fast); }
@@ -130,6 +133,7 @@ static void reset_test(bool fast_mode, bool slave, bool ignore, int lift_type)
     memset(&drs, 0, sizeof(drs));
     drs.pbrake_trap.value = 1;
     tug.info = &tug_info;
+    tug.bar = (bp_bar_state_t){.attached = lift_type == LIFT_TOWBAR};
     bp_ls.tug = &tug;
     bp_ls.wing_walker = NULL;
     tug_info.lift_type = lift_type;
@@ -142,6 +146,7 @@ static void reset_test(bool fast_mode, bool slave, bool ignore, int lift_type)
     late_plan_requested = plan_complete = true;
     brake_writes = zero_writes = reconnect_notifications = 0;
     geometry_writes = te_releases = done_notifications = 0;
+    leg_writes = 0;
     pilot_left = pilot_right = 0;
     bp_hint_status_str = NULL;
     bp.cur_t = 10;
@@ -157,7 +162,7 @@ static void pilot_frame(double left, double right)
 
 static void test_held_pedals_then_release_successful_cleanup(void)
 {
-    for (int type = LIFT_GRAB; type <= LIFT_WINCH; type++) {
+    for (int type = LIFT_GRAB; type <= LIFT_TOWBAR; type++) {
         reset_test(true, false, false, type);
         pilot_left = pilot_right = 0.632;
         drs.pbrake.value = drs.pbrake_rat.value = 1;
@@ -185,9 +190,13 @@ static void test_held_pedals_then_release_successful_cleanup(void)
         pilot_frame(0.632, 0.632);
         pb_step_ungrabbing();
         assert(bp.step == PB_STEP_WAITING4OK2DISCO && te_releases == 1);
+        if (type == LIFT_TOWBAR)
+            assert(!tug.bar.attached && leg_writes == 0);
         assert(brake_writes == held_writes && zero_writes == 0);
         pilot_frame(0.632, 0.632);
         bp_complete();
+        if (type == LIFT_TOWBAR)
+            assert(leg_writes == 0);
         assert(brake_writes == held_writes && drs.pbrake.value == 1);
         assert(!bp_started && !bp_connected && !late_plan_requested);
         assert(!plan_complete && bp_ls.tug == NULL && done_notifications == 1);
@@ -360,7 +369,7 @@ static void test_reconnect_and_loss_before_geometry(void)
 
 static void test_mode_matrix_and_original_cradle_timing(void)
 {
-    for (int type = LIFT_GRAB; type <= LIFT_WINCH; type++) {
+    for (int type = LIFT_GRAB; type <= LIFT_TOWBAR; type++) {
         for (int fast_mode = 0; fast_mode <= 1; fast_mode++) {
             for (int slave = 0; slave <= 1; slave++) {
                 for (int ignore = 0; ignore <= 1; ignore++) {
@@ -382,7 +391,7 @@ static void test_mode_matrix_and_original_cradle_timing(void)
         drs.pbrake.value = 1;
         brakes_set(B_TRUE);
         pb_enter_ungrabbing(true);
-        double duration = type == LIFT_GRAB ? 12 : 4;
+        double duration = type == LIFT_WINCH ? 4 : 12;
         bp.cur_t = 10 + duration - 0.01;
         pb_step_ungrabbing();
         assert(bp.step == PB_STEP_UNGRABBING && brake_writes == 2);
@@ -391,6 +400,26 @@ static void test_mode_matrix_and_original_cradle_timing(void)
         assert(bp.step == PB_STEP_WAITING4OK2DISCO && zero_writes == 2);
         bp_complete();
         assert(zero_writes == 4);
+    }
+}
+
+static void test_towbar_failed_reconnect_keeps_pilot_brakes(void)
+{
+    for (int fast_mode = 0; fast_mode <= 1; fast_mode++) {
+        reset_test(fast_mode, false, false, LIFT_TOWBAR);
+        tug.bar.attached = false;
+        bp.step = PB_STEP_WAITING4OK2DISCO;
+        bp.fast_brakes_relinquished = fast_mode;
+        bp.fast_brake_handoff.phase = BP_FAST_BRAKE_VERIFIED;
+        drs.pbrake.value = 1;
+        pilot_frame(0.632, 0.632);
+        assert(recon_handler(0, 0, NULL) == 1);
+        assert(bp.step == PB_STEP_GRABBING && bp.reconnect);
+        assert(bp.fast_brakes_relinquished == (bool)fast_mode);
+        /* Simulate the pin-position check rejecting the reattachment. */
+        bp_complete();
+        assert(!bp_started && !bp_connected && !bp_ls.tug);
+        assert(zero_writes == 0 && drs.pbrake.value == 1 && leg_writes == 0);
     }
 }
 
@@ -476,6 +505,7 @@ int main(void)
     test_stuck_single_invalid_pedal_and_abort();
     test_reconnect_and_loss_before_geometry();
     test_mode_matrix_and_original_cradle_timing();
+    test_towbar_failed_reconnect_keeps_pilot_brakes();
     test_non_fast_matches_v114_controller();
     test_ungrabbing_preserves_verified_and_abort_exception();
     puts("Fast passive brake controller integration tests passed");
