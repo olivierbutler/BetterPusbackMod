@@ -2408,8 +2408,7 @@ bp_cam_start(void)
     if (!tug_available(dr_getf(&drs.mtow), bp.acf.nw_len, bp.acf.tirrad,
                        bp.acf.nw_type, strcmp(icao, "") != 0 ? icao : NULL, airline))
     {
-        XPLMSpeakString(_("Pushback failure: no suitable tug for your "
-                          "aircraft."));
+        XPLMSpeakString(tug_unavailable_message());
         return (B_FALSE);
     }
 

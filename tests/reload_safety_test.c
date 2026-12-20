@@ -1,6 +1,13 @@
 /* This fixture compiles as C++ to exercise the real SettingsWindow method. */
 #include <cassert>
 #include <cstdio>
+#include <cstring>
+#include <string>
+#include <algorithm>
+#include <cstdlib>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <vector>
 #include "pushback_speed.h"
 
 typedef bool bool_t;
@@ -19,7 +26,8 @@ static bool bp_started, planner_open, pref_active, reload_rqst;
 static bool interface_mode_change_rqst, legacy_magic_squares_reposition_rqst;
 static bool inited = true;
 static int requested_interface_mode, interface_mode;
-static int bp_conf;
+static int configuration;
+static int *bp_conf = &configuration;
 static void *reload_floop_ID = &bp_conf;
 static unsigned writes, saves, schedules, invalidations, disables, enables;
 static unsigned hides, repositions;
@@ -28,10 +36,40 @@ static void set_pref_widget_status(bool active) { pref_active = active; }
 static bool apply_interface_mode(int) { return true; }
 static bool bp_interface_mode_uses_legacy_magic_squares(int) { return true; }
 static void main_intf_reposition() { repositions++; }
-static void conf_set_i(int, const char *, int) { writes++; }
-static void conf_set_b(int, const char *, bool) { writes++; }
+static void conf_set_i(int *, const char *, int) { writes++; }
+static void conf_set_b(int *, const char *, bool) { writes++; }
+static std::string saved_tug;
+static bool has_tug;
+static const char *bp_xpdir;
+static const char *bp_plugindir = "plugin";
+static char *mkpathname(const char *a, const char *b, const char *c,
+                        const char *d, const char *) {
+    return strdup((std::string(a) + "/" + b + "/" + c + "/" + d).c_str());
+}
+static char *mkpathname(const char *a, const char *b, const char *c,
+                        const char *) {
+    return strdup((std::string(a) + "/" + b + "/" + c).c_str());
+}
+static bool_t file_exists(const char *path, bool_t *isdir) {
+    struct stat st;
+    if (stat(path, &st) != 0) return false;
+    *isdir = S_ISDIR(st.st_mode);
+    return true;
+}
+static void conf_set_str(int *, const char *key, const char *value) {
+    assert(std::strcmp(key, "tug_model") == 0);
+    has_tug = value != NULL;
+    saved_tug = value ? value : "";
+    writes++;
+}
+static bool conf_get_str(int *, const char *key, const char **value) {
+    assert(std::strcmp(key, "tug_model") == 0);
+    if (!has_tug) return false;
+    *value = saved_tug.c_str();
+    return true;
+}
 static double saved_factor;
-static void conf_set_d(int, const char *, double value)
+static void conf_set_d(int *, const char *, double value)
 { saved_factor = value; writes++; }
 static bool bp_conf_save() { saves++; return true; }
 static void bp_nosewheel_status_invalidate(int) { invalidations++; }
@@ -46,6 +84,7 @@ public:
     bool legacy_routes = true;
     bool fast_ground_handling = true;
     int pushback_speed_selection = 0;
+    std::string tug_model;
     void SetVisible(bool visible) { assert(!visible); hides++; }
     void SaveConfig(void);
 };
@@ -62,10 +101,18 @@ static void reset()
     hides = repositions = 0;
     window.save_disabled = false;
     window.pushback_speed_selection = 0;
+    window.tug_model.clear();
 }
 
-int main()
+int main(int argc, char **argv)
 {
+    assert(argc == 2);
+    bp_xpdir = argv[1];
+    const std::vector<std::string> expected = {"Alpha.tug", "Zulu.tug"};
+    assert(installed_tug_models() == expected);
+    bp_plugindir = "missing";
+    assert(installed_tug_models().empty());
+    bp_plugindir = "plugin";
     for (unsigned mask = 0; mask < 8; mask++) {
         reset();
         bp_started = mask & 1;
@@ -78,7 +125,7 @@ int main()
             assert(!writes && !saves && !schedules && !hides);
             assert(pref_active && !reload_rqst);
         } else {
-            assert(writes == 3 && saves == 1 && schedules == 1 && hides == 1);
+            assert(writes == 4 && saves == 1 && schedules == 1 && hides == 1);
             assert(!pref_active && reload_rqst);
             bp_do_reload(0, 0, 0, NULL);
             assert(invalidations == 1 && disables == 1 && enables == 1);
@@ -102,11 +149,28 @@ int main()
     for (int choice = -1; choice <= 3; choice++) {
         reset();
         window.pushback_speed_selection = choice;
+        window.tug_model = choice % 2 == 0 ? "AnotherTowbar.tug" : "";
         assert(!writes && !saves); /* Staging and closing without Save do not write. */
         window.SaveConfig();
         assert(saved_factor == bp_pushback_speed_choice(choice));
-        assert(writes == 3 && saves == 1);
+        assert(writes == 4 && saves == 1);
+        const char *model = bp_selected_tug_model();
+        assert(window.tug_model.empty() ? model == NULL :
+            model != NULL && window.tug_model == model);
     }
+    reset();
+    has_tug = true;
+    saved_tug = "Missing.tug";
+    window.tug_model = "AnotherTowbar.tug";
+    bp_started = true;
+    window.SaveConfig();
+    assert(!writes && std::strcmp(bp_selected_tug_model(), "Missing.tug") == 0);
+    bp_started = false;
+    saved_tug.clear();
+    assert(bp_selected_tug_model() == NULL);
+    bp_conf = NULL;
+    assert(bp_selected_tug_model() == NULL);
+    bp_conf = &configuration;
 
     for (unsigned mask = 1; mask < 4; mask++) {
         reset();

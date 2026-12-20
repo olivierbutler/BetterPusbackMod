@@ -415,6 +415,51 @@ msgstr  ""
 msgid   "Waiting for brake pedals to be released (or abort pushback)"
 msgstr  ""
 
+msgid "Tug model"
+msgstr ""
+
+msgid "Automatic selects any compatible tug. A specific model must be compatible with the aircraft and airport. Emergency Tow and shared cockpit always use automatic selection."
+msgstr ""
+
+msgid "Selected tug model is unavailable or incompatible. Select Automatic in BetterPushback preferences."
+msgstr ""
+
+msgid "Towbar tug cannot reach the aircraft tow pin"
+msgstr ""
+
+msgid "Towbar tug cannot plan a clear path"
+msgstr ""
+
+msgid "Towbar pushback stopped: shared cockpit connected"
+msgstr ""
+
+msgid "Towbar pushback stopped: articulation limit or invalid motion"
+msgstr ""
+
+msgid "Towbar pushback stopped: invalid route projection"
+msgstr ""
+
+msgid "Towbar pushback stopped: invalid motion or nose gear contact"
+msgstr ""
+
+msgid "Preparing the towbar"
+msgstr ""
+
+msgid "Connecting the towbar"
+msgstr ""
+
+msgid "Securing the towbar"
+msgstr ""
+
+msgid "Preparing to disconnect the towbar"
+msgstr ""
+
+msgid "Disconnecting the towbar"
+msgstr ""
+
+msgid "Stowing the towbar"
+msgstr ""
+
 #: src/ground_ops_state.c:480 src/ground_ops_state.c:488
 #: src/ground_ops_state.c:500 src/ground_ops_state.c:492
 #: src/ground_ops_state.c:512

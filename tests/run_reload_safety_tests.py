@@ -9,7 +9,7 @@ import tempfile
 
 
 def function(source, name):
-    match = re.search(r"^(?:static\s+)?(?:void|bool_t|float)\s+"
+    match = re.search(r"^(?:static\s+)?(?:void|bool_t|float|const char \*|std::vector<std::string>)\s*"
                       + re.escape(name) + r"\([^)]*\)\s*\{", source, re.M)
     assert match, name
     depth = 1
@@ -37,6 +37,8 @@ with tempfile.TemporaryDirectory(prefix="bpb-reload-safety-") as temp:
         function(cfg, "preferences_save_allowed"),
         function(xp, "bp_do_reload"), function(xp, "bp_sched_reload"),
         function(cfg, "bp_conf_set_save_enabled"),
+        function(cfg, "bp_selected_tug_model"),
+        function(cfg, "installed_tug_models"),
         function(cfg, "SettingsWindow::SaveConfig"),
     ]))
     binary = temp / "reload-safety"
@@ -45,4 +47,10 @@ with tempfile.TemporaryDirectory(prefix="bpb-reload-safety-") as temp:
                     f"-I{repo / 'src'}",
                     str(repo / "tests/reload_safety_test.c"), "-o", str(binary)],
                    check=True)
-    subprocess.run([str(binary)], check=True)
+    catalog = temp / "plugin/objects/tugs"
+    for model in ("Zulu.tug", "Alpha.tug", "NoInfo.tug", "NotATug"):
+        (catalog / model).mkdir(parents=True)
+        if model != "NoInfo.tug":
+            (catalog / model / "info.cfg").touch()
+    (catalog / "File.tug").touch()
+    subprocess.run([str(binary), str(temp)], check=True)

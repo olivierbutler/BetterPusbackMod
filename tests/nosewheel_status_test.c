@@ -31,6 +31,7 @@ typedef struct { double value; } test_dr_t;
 #define MSG_OP_COMPLETE 2
 #define LIFT_GRAB 0
 #define LIFT_WINCH 1
+#define LIFT_TOWBAR 2
 #define LIFT_WALL_FRONT 0
 #define LIFT_WALL_CENTER 1
 #define LIFT_WALL_BACK 2
@@ -519,10 +520,33 @@ static void lifecycle(void)
     assert(bp_started); /* metadata failure cannot inhibit the existing engine */
 }
 
+static void towbar(bool quick)
+{
+    reset(LIFT_TOWBAR, quick);
+    info.lift_height = 0;
+    for (int step = PB_STEP_TUG_LOAD; step <= PB_STEP_DRIVING_AWAY; step++) {
+        bp.step = step;
+        nw_observe_step();
+        nw_publish();
+        assert(nw_status.snapshot[1] == NW_XP);
+        assert(!(nw_status.snapshot[3] & (NW_CUSTODY | NW_FULLY_LIFTED)));
+        assert(nw_status.snapshot[5] == -1);
+    }
+    bp.step = PB_STEP_LIFTING;
+    bp.cur_t = 100;
+    pb_step_lift();
+    assert(bp.step == PB_STEP_CONNECTED && geometry_writes == 0);
+    bp.step = PB_STEP_LOWERING;
+    bp.cur_t += 100;
+    pb_step_lowering();
+    assert(bp.step == PB_STEP_UNGRABBING && geometry_writes == 0);
+}
+
 int main(void)
 {
     grab(false); grab(true);
     winch(false); winch(true);
+    towbar(false); towbar(true);
     exceptional_paths(); geometry_validation(); lifecycle();
     printf("Nosewheel status: GRAB/WINCH, normal/Fast, gates, rates, reconnect, lifecycle passed.\n");
     return 0;

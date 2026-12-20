@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from towbar_source import without_towbar
 
 
 def function(source, name):
@@ -50,7 +51,7 @@ fast_timing_contract = {
     "bp_run": ("artificial_delay(PB_START_DELAY)",),
 }
 for name, required_delays in fast_timing_contract.items():
-    implementation = re.sub(r"\s+", " ", function(controller, name))
+    implementation = re.sub(r"\s+", " ", function(without_towbar(controller), name))
     for required_delay in required_delays:
         assert implementation.count(required_delay) == 1, (
             name, required_delay, implementation.count(required_delay))
@@ -94,7 +95,7 @@ with tempfile.TemporaryDirectory(prefix="bpb-feature-integration-") as temp:
             "migrate_classic_preferences", "bp_legacy_routes",
             "bp_fast_ground_handling")))
     (temp / "post_push_controller.inc").write_text("\n\n".join(
-        [function(controller, name) for name in names] + reference))
+        [function(without_towbar(controller), name) for name in names] + reference))
     (temp / "per_aircraft_preferences.inc").write_text("\n\n".join(
         function(config, name) for name in (
             "key_sanity", "conf_get_b_per_acf", "conf_set_b_per_acf")))

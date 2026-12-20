@@ -6,6 +6,7 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path
+from towbar_source import without_towbar
 
 repo = Path(__file__).resolve().parents[1]
 lib = repo.parent / "libacfutils"
@@ -48,7 +49,7 @@ def steering_reference_driving(src):
 
 def source(file, ref=None):
     if ref is None:
-        return (repo / "src" / file).read_text()
+        return without_towbar((repo / "src" / file).read_text())
     return subprocess.check_output(["git", "show", f"{ref}:src/{file}"],
                                    cwd=repo, text=True)
 
