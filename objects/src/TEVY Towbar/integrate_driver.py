@@ -124,8 +124,9 @@ def add_texture(base, donor, lit, dest):
     Image.fromarray(atlas).save(dest / "tevy-towbar-day.png")
     # Preserve the donor's emissive night-stick texture; existing TEVY
     # lighting continues to be driven by its original LIGHT commands.
+    # X-Plane adds LIT alpha to albedo alpha. Non-emissive areas (including
+    # the translucent windows) must contribute zero alpha as well as RGB.
     glow = np.zeros_like(atlas)
-    glow[:, :, 3] = 255
     tex_lit = np.array(Image.open(lit).convert("RGBA"))
     assert tex_lit.shape == (4096, 4096, 4)
     glow[region] = np.pad(tex_lit[y0:y1, x0:x1], ((PAD, PAD), (PAD, PAD), (0, 0)),

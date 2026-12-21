@@ -35,6 +35,12 @@ def render(name, refs, location, target, inside=False, night=False):
     if night:
         lit = nodes.new("ShaderNodeTexImage")
         lit.image = bpy.data.images.load(str(ROOT / "tevy-towbar-lit.png"))
+        opacity = nodes.new("ShaderNodeMath")
+        opacity.operation = "ADD"
+        opacity.use_clamp = True
+        links.new(tex.outputs["Alpha"], opacity.inputs[0])
+        links.new(lit.outputs["Alpha"], opacity.inputs[1])
+        links.new(opacity.outputs[0], bsdf.inputs["Alpha"])
         links.new(lit.outputs["Color"], bsdf.inputs["Emission Color"])
         bsdf.inputs["Emission Strength"].default_value = 2
     draws, _ = MODEL.draws(refs)
@@ -97,6 +103,8 @@ if "--camera-study" in sys.argv:
 if "--camera-only" not in sys.argv:
     render("driver-forward.png", {"bp/anim/driver_orientation": 0},
            (4.4, 3.3, 3.1), (0, .75, 2.17))
+    render("driver-forward-night.png", {"bp/anim/driver_orientation": 0},
+           (4.4, 3.3, 3.1), (0, .75, 2.17), night=True)
     render("driver-reverse.png", {"bp/anim/driver_orientation": 1},
            (-4.2, -2.5, 3.1), (0, .75, 2.17))
     render("pin-left.png", {"bp/anim/clear_signal": -1},

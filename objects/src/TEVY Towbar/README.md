@@ -11,6 +11,9 @@ The standing poses are placed on either side of the tractor. A previously
 unused atlas region contains the donor's day and night textures. The
 original cabin glazing is made translucent and drawn after the opaque
 geometry (see [OBJ8 translucency guidance](https://developer.x-plane.com/article/managing-translucency/)).
+The emissive atlas has zero alpha outside the donor artwork, including the
+glass tile, because X-Plane [adds emissive alpha to object opacity](https://developer.x-plane.com/article/additive-lighting/).
+The validation and night preview explicitly account for that behavior.
 The existing tractor, wheel, steering, towbar and light geometry is retained.
 `info.cfg` places the cab camera at `0.42 2.55 1.44` in BPB coordinates,
 offset from the centreline to look past the exterior HVAC unit.

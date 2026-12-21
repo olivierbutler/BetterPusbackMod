@@ -185,7 +185,11 @@ def validate(base_path, out, donor_dir):
     gx, gy = int(GLASS_UV[0]*4096), int((1-GLASS_UV[1])*2048)
     used[gy-16:gy+16, gx-16:gx+16] = True
     assert day[gy, gx, 3] == 45 and np.array_equal(original[~used], day[~used])
-    assert not lit[~used, :3].any()
+    assert not lit[gy-16:gy+16, gx-16:gx+16].any(), "LIT must not add opacity to cabin glazing"
+    assert not lit[~used].any(), "Non-emissive atlas must contribute zero RGB and alpha"
+    # X-Plane object alpha is additive when the LIT texture becomes visible.
+    for light in (0, .25, .5, .75, 1):
+        assert min(255, int(day[gy, gx, 3]) + light * int(lit[gy, gx, 3])) == 45
     texture_dir = donor_dir / "liveries/generic.livery"
     for arr, name in ((day, "AST-3F_tex.png"), (lit, "AST-3F_lit.png")):
         donor = np.array(Image.open(texture_dir / name))
