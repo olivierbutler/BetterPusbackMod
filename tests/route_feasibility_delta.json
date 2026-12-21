@@ -1,6 +1,34 @@
 {
   "bp.c": [
     [
+      "\nstatic bool_t inited = B_FALSE;\nstatic XPLMFlightLoopID bp_floop = NULL;\n\n/* Stable semantic values, deliberately independent of pushback_step_t. */\ntypedef enum {\n",
+      "\nstatic bool_t inited = B_FALSE;\nstatic XPLMFlightLoopID bp_floop = NULL;\nstatic struct {\n    char path[512];\n    acf_t info;\n} idle_aircraft;\n\n/* Stable semantic values, deliberately independent of pushback_step_t. */\ntypedef enum {\n"
+    ],
+    [
+      "const char *bp_hint_previous_status_str = NULL;\n\nstatic bool_t read_acf_file_info(void);\n\nstatic float bp_run(float elapsed, float elapsed2, int counter, void *refcon);\n\n",
+      "const char *bp_hint_previous_status_str = NULL;\n\nstatic bool_t read_acf_file_info(void);\nstatic const acf_t *idle_aircraft_info(void);\n\nstatic float bp_run(float elapsed, float elapsed2, int counter, void *refcon);\n\n"
+    ],
+    [
+      "    enum {\n        AIRLINE_MIN_MTOW = 7000\n    };\n    bool_t result = (dr_getf(&drs.mtow) >= AIRLINE_MIN_MTOW &&\n                     !bp.acf.model_flags.is_experimental &&\n                     (!bp.acf.model_flags.is_general_aviation || bp.acf.model_flags.is_airliner ) &&\n                     !bp.acf.model_flags.is_glider &&\n                     !bp.acf.model_flags.is_helicopter &&\n                     !bp.acf.model_flags.is_military &&\n                     !bp.acf.model_flags.is_sci_fi &&\n                     !bp.acf.model_flags.is_ultralight &&\n                     !bp.acf.model_flags.is_vtol &&\n                     !bp.acf.model_flags.fly_like_a_helo);\n\n    return result;\n}\n",
+      "    enum {\n        AIRLINE_MIN_MTOW = 7000\n    };\n    const acf_t *acf = &bp.acf;\n    double mtow;\n\n    if (inited) {\n        mtow = dr_getf(&drs.mtow);\n    } else {\n        /* Idle UI runs before the pushback engine has bound its datarefs. */\n        XPLMDataRef ref = XPLMFindDataRef(\"sim/aircraft/weight/acf_m_max\");\n        if (ref == NULL)\n            return (B_FALSE);\n        XPLMDataTypeID type = XPLMGetDataRefTypes(ref);\n        if (type & xplmType_Double)\n            mtow = XPLMGetDatad(ref);\n        else if (type & xplmType_Float)\n            mtow = XPLMGetDataf(ref);\n        else if (type & xplmType_Int)\n            mtow = XPLMGetDatai(ref);\n        else\n            return (B_FALSE);\n        if (!isfinite(mtow) || mtow < AIRLINE_MIN_MTOW)\n            return (B_FALSE);\n        acf = idle_aircraft_info();\n        if (acf == NULL)\n            return (B_FALSE);\n    }\n    bool_t result = (mtow >= AIRLINE_MIN_MTOW &&\n                     !acf->model_flags.is_experimental &&\n                     (!acf->model_flags.is_general_aviation || acf->model_flags.is_airliner ) &&\n                     !acf->model_flags.is_glider &&\n                     !acf->model_flags.is_helicopter &&\n                     !acf->model_flags.is_military &&\n                     !acf->model_flags.is_sci_fi &&\n                     !acf->model_flags.is_ultralight &&\n                     !acf->model_flags.is_vtol &&\n                     !acf->model_flags.fly_like_a_helo);\n\n    return result;\n}\n"
+    ],
+    [
+      " * Reads the aircraft's .acf file and grabs the info we want from it.\n */\nstatic bool_t\nread_acf_file_info(void) {\n    char my_acf[512], my_path[512];\n    FILE *fp;\n    char *line = NULL;\n    size_t cap = 0;\n    bool_t parsing_props = B_FALSE;\n\n    XPLMGetNthAircraftModel(0, my_acf, my_path);\n    fp = fopen(my_path, \"rb\");\n    if (fp == NULL) {\n        logMsg(BP_ERROR_LOG \"error reading %s: %s\", my_acf, strerror(errno));\n        return (B_FALSE);\n    }\n\n#define    PARSE_FLAG_PARAM(flag) \\\n    do { \\\n",
+      " * Reads the aircraft's .acf file and grabs the info we want from it.\n */\nstatic bool_t\nread_acf_model_flags(const char *path, acf_t *acf) {\n    FILE *fp;\n    char *line = NULL;\n    size_t cap = 0;\n    bool_t parsing_props = B_FALSE;\n    bool_t complete_props = B_FALSE;\n\n    fp = fopen(path, \"rb\");\n    if (fp == NULL)\n        return (B_FALSE);\n\n#define    PARSE_FLAG_PARAM(flag) \\\n    do { \\\n"
+    ],
+    [
+      "            free_strlist(comps, n); \\\n            continue; \\\n        } \\\n        sscanf(comps[2], \"%d\", &bp.acf.model_flags.flag); \\\n        free_strlist(comps, n); \\\n    } while (0)\n\n",
+      "            free_strlist(comps, n); \\\n            continue; \\\n        } \\\n        sscanf(comps[2], \"%d\", &acf->model_flags.flag); \\\n        free_strlist(comps, n); \\\n    } while (0)\n\n"
+    ],
+    [
+      "                parsing_props = B_TRUE;\n            continue;\n        }\n        if (strcmp(line, \"PROPERTIES_END\") == 0)\n            break;\n        if (strstr(line, \"acf/_is_airliner\") != NULL)\n            PARSE_FLAG_PARAM(is_airliner);\n        else if (strstr(line, \"acf/_is_experimental\") != NULL)\n",
+      "                parsing_props = B_TRUE;\n            continue;\n        }\n        if (strcmp(line, \"PROPERTIES_END\") == 0) {\n            complete_props = B_TRUE;\n            break;\n        }\n        if (strstr(line, \"acf/_is_airliner\") != NULL)\n            PARSE_FLAG_PARAM(is_airliner);\n        else if (strstr(line, \"acf/_is_experimental\") != NULL)\n"
+    ],
+    [
+      "\n#undef    PARSE_FLAG_PARAM\n\n    fclose(fp);\n    free(line);\n\n    return (B_TRUE);\n}\n\nbool_t\nbp_init(void) {\n    const char *reason;\n",
+      "\n#undef    PARSE_FLAG_PARAM\n\n    int error = ferror(fp) ? EIO : (!complete_props ? EINVAL : 0);\n    fclose(fp);\n    free(line);\n\n    if (error != 0) {\n        errno = error;\n        return (B_FALSE);\n    }\n    return (B_TRUE);\n}\n\nstatic bool_t\nread_acf_file_info(void) {\n    char my_acf[512], my_path[512];\n    XPLMGetNthAircraftModel(0, my_acf, my_path);\n    if (!read_acf_model_flags(my_path, &bp.acf)) {\n        logMsg(BP_ERROR_LOG \"error reading %s: %s\", my_acf, strerror(errno));\n        return (B_FALSE);\n    }\n    return (B_TRUE);\n}\n\nstatic const acf_t *\nidle_aircraft_info(void) {\n    char name[512] = {0}, path[512] = {0};\n    XPLMGetNthAircraftModel(0, name, path);\n    if (path[0] == '\\0')\n        return (NULL);\n    if (strcmp(path, idle_aircraft.path) != 0) {\n        acf_t info = {0};\n        idle_aircraft.path[0] = '\\0';\n        if (!read_acf_model_flags(path, &info))\n            return (NULL);\n        idle_aircraft.info = info;\n        strlcpy(idle_aircraft.path, path, sizeof(idle_aircraft.path));\n    }\n    return (&idle_aircraft.info);\n}\n\nbool_t\nbp_init(void) {\n    const char *reason;\n"
+    ],
+    [
       "    return (nosewheel_forward);\n}\n\nbool_t\nbp_can_start(const char **reason) {\n    seg_t *seg;\n",
       "    return (nosewheel_forward);\n}\n\nconst char *\nbp_route_infeasible_message(void) {\n    return _(\"Pushback route is too tight for the current steering limits. Please replan.\");\n}\n\nbool_t\nbp_can_start(const char **reason) {\n    seg_t *seg;\n"
     ],
@@ -11,6 +39,10 @@
     [
       "\n    if (bp_legacy_routes() && emergency_tow_allows_persistent_routes() &&\n        !slave_mode && !late_plan_requested && !push_manual.active &&\n        list_head(&bp.segs) != NULL) {\n        route_save_legacy(&bp.segs);\n    }\n",
       "\n    if (bp_legacy_routes() && emergency_tow_allows_persistent_routes() &&\n        !slave_mode && !late_plan_requested && !push_manual.active &&\n        !bp.preserve_rejected_legacy_route &&\n        list_head(&bp.segs) != NULL) {\n        route_save_legacy(&bp.segs);\n    }\n"
+    ],
+    [
+      "\nvoid\nbp_fini(void) {\n    if (bp_started && (nw_status.reason == BP_NW_NONE ||\n        nw_status.reason == BP_NW_SOFT_END))\n        bp_nosewheel_status_invalidate(BP_NW_HARD_ABORT);\n",
+      "\nvoid\nbp_fini(void) {\n    idle_aircraft.path[0] = '\\0';\n    if (bp_started && (nw_status.reason == BP_NW_NONE ||\n        nw_status.reason == BP_NW_SOFT_END))\n        bp_nosewheel_status_invalidate(BP_NW_HARD_ABORT);\n"
     ],
     [
       "    if (!inited)\n        return;\n\n    if (bp_ls.outline != NULL) {\n        acf_outline_free(bp_ls.outline);\n        bp_ls.outline = NULL;\n",

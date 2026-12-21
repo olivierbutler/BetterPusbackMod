@@ -1,4 +1,4 @@
-"""Remove only the reviewed route-admission delta for historical source guards."""
+"""Remove only the reviewed route-admission and idle-init fixes for source guards."""
 import json
 from pathlib import Path
 

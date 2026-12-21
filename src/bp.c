@@ -217,6 +217,10 @@ bp_long_state_t bp_ls = {0};
 
 static bool_t inited = B_FALSE;
 static XPLMFlightLoopID bp_floop = NULL;
+static struct {
+    char path[512];
+    acf_t info;
+} idle_aircraft;
 
 /* Stable semantic values, deliberately independent of pushback_step_t. */
 typedef enum {
@@ -853,6 +857,7 @@ static XPWidgetID bp_hint_status = NULL;
 const char *bp_hint_previous_status_str = NULL;
 
 static bool_t read_acf_file_info(void);
+static const acf_t *idle_aircraft_info(void);
 
 static float bp_run(float elapsed, float elapsed2, int counter, void *refcon);
 
@@ -1616,16 +1621,41 @@ acf_is_airliner(void) {
     enum {
         AIRLINE_MIN_MTOW = 7000
     };
-    bool_t result = (dr_getf(&drs.mtow) >= AIRLINE_MIN_MTOW &&
-                     !bp.acf.model_flags.is_experimental &&
-                     (!bp.acf.model_flags.is_general_aviation || bp.acf.model_flags.is_airliner ) &&
-                     !bp.acf.model_flags.is_glider &&
-                     !bp.acf.model_flags.is_helicopter &&
-                     !bp.acf.model_flags.is_military &&
-                     !bp.acf.model_flags.is_sci_fi &&
-                     !bp.acf.model_flags.is_ultralight &&
-                     !bp.acf.model_flags.is_vtol &&
-                     !bp.acf.model_flags.fly_like_a_helo);
+    const acf_t *acf = &bp.acf;
+    double mtow;
+
+    if (inited) {
+        mtow = dr_getf(&drs.mtow);
+    } else {
+        /* Idle UI runs before the pushback engine has bound its datarefs. */
+        XPLMDataRef ref = XPLMFindDataRef("sim/aircraft/weight/acf_m_max");
+        if (ref == NULL)
+            return (B_FALSE);
+        XPLMDataTypeID type = XPLMGetDataRefTypes(ref);
+        if (type & xplmType_Double)
+            mtow = XPLMGetDatad(ref);
+        else if (type & xplmType_Float)
+            mtow = XPLMGetDataf(ref);
+        else if (type & xplmType_Int)
+            mtow = XPLMGetDatai(ref);
+        else
+            return (B_FALSE);
+        if (!isfinite(mtow) || mtow < AIRLINE_MIN_MTOW)
+            return (B_FALSE);
+        acf = idle_aircraft_info();
+        if (acf == NULL)
+            return (B_FALSE);
+    }
+    bool_t result = (mtow >= AIRLINE_MIN_MTOW &&
+                     !acf->model_flags.is_experimental &&
+                     (!acf->model_flags.is_general_aviation || acf->model_flags.is_airliner ) &&
+                     !acf->model_flags.is_glider &&
+                     !acf->model_flags.is_helicopter &&
+                     !acf->model_flags.is_military &&
+                     !acf->model_flags.is_sci_fi &&
+                     !acf->model_flags.is_ultralight &&
+                     !acf->model_flags.is_vtol &&
+                     !acf->model_flags.fly_like_a_helo);
 
     return result;
 }
@@ -3047,19 +3077,16 @@ bp_shut_fini(void) {
  * Reads the aircraft's .acf file and grabs the info we want from it.
  */
 static bool_t
-read_acf_file_info(void) {
-    char my_acf[512], my_path[512];
+read_acf_model_flags(const char *path, acf_t *acf) {
     FILE *fp;
     char *line = NULL;
     size_t cap = 0;
     bool_t parsing_props = B_FALSE;
+    bool_t complete_props = B_FALSE;
 
-    XPLMGetNthAircraftModel(0, my_acf, my_path);
-    fp = fopen(my_path, "rb");
-    if (fp == NULL) {
-        logMsg(BP_ERROR_LOG "error reading %s: %s", my_acf, strerror(errno));
+    fp = fopen(path, "rb");
+    if (fp == NULL)
         return (B_FALSE);
-    }
 
 #define    PARSE_FLAG_PARAM(flag) \
     do { \
@@ -3069,7 +3096,7 @@ read_acf_file_info(void) {
             free_strlist(comps, n); \
             continue; \
         } \
-        sscanf(comps[2], "%d", &bp.acf.model_flags.flag); \
+        sscanf(comps[2], "%d", &acf->model_flags.flag); \
         free_strlist(comps, n); \
     } while (0)
 
@@ -3080,8 +3107,10 @@ read_acf_file_info(void) {
                 parsing_props = B_TRUE;
             continue;
         }
-        if (strcmp(line, "PROPERTIES_END") == 0)
+        if (strcmp(line, "PROPERTIES_END") == 0) {
+            complete_props = B_TRUE;
             break;
+        }
         if (strstr(line, "acf/_is_airliner") != NULL)
             PARSE_FLAG_PARAM(is_airliner);
         else if (strstr(line, "acf/_is_experimental") != NULL)
@@ -3108,10 +3137,43 @@ read_acf_file_info(void) {
 
 #undef    PARSE_FLAG_PARAM
 
+    int error = ferror(fp) ? EIO : (!complete_props ? EINVAL : 0);
     fclose(fp);
     free(line);
 
+    if (error != 0) {
+        errno = error;
+        return (B_FALSE);
+    }
     return (B_TRUE);
+}
+
+static bool_t
+read_acf_file_info(void) {
+    char my_acf[512], my_path[512];
+    XPLMGetNthAircraftModel(0, my_acf, my_path);
+    if (!read_acf_model_flags(my_path, &bp.acf)) {
+        logMsg(BP_ERROR_LOG "error reading %s: %s", my_acf, strerror(errno));
+        return (B_FALSE);
+    }
+    return (B_TRUE);
+}
+
+static const acf_t *
+idle_aircraft_info(void) {
+    char name[512] = {0}, path[512] = {0};
+    XPLMGetNthAircraftModel(0, name, path);
+    if (path[0] == '\0')
+        return (NULL);
+    if (strcmp(path, idle_aircraft.path) != 0) {
+        acf_t info = {0};
+        idle_aircraft.path[0] = '\0';
+        if (!read_acf_model_flags(path, &info))
+            return (NULL);
+        idle_aircraft.info = info;
+        strlcpy(idle_aircraft.path, path, sizeof(idle_aircraft.path));
+    }
+    return (&idle_aircraft.info);
 }
 
 bool_t
@@ -3516,6 +3578,7 @@ bp_stop(void) {
 
 void
 bp_fini(void) {
+    idle_aircraft.path[0] = '\0';
     if (bp_started && (nw_status.reason == BP_NW_NONE ||
         nw_status.reason == BP_NW_SOFT_END))
         bp_nosewheel_status_invalidate(BP_NW_HARD_ABORT);
