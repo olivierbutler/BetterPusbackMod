@@ -3332,6 +3332,11 @@ aircraft_nose_forward_offset(void)
     return (nosewheel_forward);
 }
 
+const char *
+bp_route_infeasible_message(void) {
+    return _("Pushback route is too tight for the current steering limits. Please replan.");
+}
+
 bool_t
 bp_can_start(const char **reason) {
     seg_t *seg;
@@ -3362,6 +3367,11 @@ bp_can_start(const char **reason) {
                 *reason = _("Pushback failure: please first plan your "
                             "pushback to tell me where you want to go.");
             }
+            return (B_FALSE);
+        }
+        if (!slave_mode && !route_geometry_feasible(&bp.veh, &bp.segs)) {
+            if (reason != NULL)
+                *reason = bp_route_infeasible_message();
             return (B_FALSE);
         }
     } else {
@@ -3419,6 +3429,7 @@ bp_start(void) {
 
     if (bp_legacy_routes() && emergency_tow_allows_persistent_routes() &&
         !slave_mode && !late_plan_requested && !push_manual.active &&
+        !bp.preserve_rejected_legacy_route &&
         list_head(&bp.segs) != NULL) {
         route_save_legacy(&bp.segs);
     }
@@ -3511,6 +3522,8 @@ bp_fini(void) {
     nw_reset_basis();
     if (!inited)
         return;
+
+    bp_cam_cancel();
 
     if (bp_ls.outline != NULL) {
         acf_outline_free(bp_ls.outline);
@@ -4105,14 +4118,19 @@ bp_complete(void) {
 /* BP_TRACE_END */
     telemetry_stop();
     motion_reset();
+    bp_cam_cancel();
     /*
      * Needs to go before the bp_started check in case the planner has
      * placed segments, but user has not yet started pushback.
      */
     bp_delete_all_segs();
 
-    if (!bp_started)
+    manual_bp_stop();
+    if (!bp_started) {
+        late_plan_requested = B_FALSE;
+        bp_done_notify();
         return;
+    }
 
     bp_started = B_FALSE;
     bp_connected = B_FALSE;
@@ -4163,8 +4181,10 @@ bp_complete(void) {
  */
 static bool_t
 late_plan_end_cond(void) {
-    return ((!slave_mode && list_head(&bp.segs) != NULL &&
-            !bp_cam_is_running()) || (slave_mode && plan_complete)); /* BP_DATAREF plan_complete */
+    return ((!slave_mode && plan_complete && list_head(&bp.segs) != NULL &&
+            !bp_cam_is_running() &&
+            route_geometry_feasible(&bp.veh, &bp.segs)) ||
+            (slave_mode && plan_complete)); /* BP_DATAREF plan_complete */
 }
 
 static bool_t
@@ -4662,6 +4682,11 @@ pb_step_lift(void) {
             bp_hint_status_str = emergency_tow_is_active() ?
                 _("Tug connected, waiting for emergency tow plan") :
                 _("Tug connected, waiting for pushback plan");
+            if (!slave_mode && !bp_cam_is_running() &&
+                !route_geometry_feasible(&bp.veh, &bp.segs)) {
+                plan_complete = B_FALSE;
+                bp_hint_status_str = bp_route_infeasible_message();
+            }
             enable_replanning();
             return;
         }
@@ -4673,6 +4698,7 @@ pb_step_lift(void) {
             /* Late planning reaches the 1.13 save point after connection. */
             if (bp_legacy_routes() &&
                 emergency_tow_allows_persistent_routes() &&
+                !bp.preserve_rejected_legacy_route &&
                 !push_manual.active && list_head(&bp.segs) != NULL) {
                 route_save_legacy(&bp.segs);
             }
@@ -4754,7 +4780,7 @@ pb_step_connected(void) {
 
     if ( !push_manual.active ) {
         seg = list_head(&bp.segs);
-        if  ( seg == NULL ) {
+        if (slave_mode && seg == NULL) {
             bp_hint_status_str = _("Waiting for planning the pushback");
             return;
         }
@@ -4763,6 +4789,21 @@ pb_step_connected(void) {
         enable_replanning();
     else
         disable_replanning();
+
+    if (!slave_mode && !push_manual.active) {
+        bool_t feasible = route_geometry_feasible(&bp.veh, &bp.segs);
+        if (seg == NULL || !feasible || bp_cam_is_running() || !plan_complete) {
+            bp.step_start_t = bp.cur_t;
+            late_plan_requested = B_TRUE;
+            if (!feasible) {
+                plan_complete = B_FALSE;
+                bp_hint_status_str = bp_route_infeasible_message();
+            } else {
+                bp_hint_status_str = _("Waiting for planning the pushback");
+            }
+            return;
+        }
+    }
 
     if (parking_brake_set ||
         bp.cur_t - bp.last_voice_t <

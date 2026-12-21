@@ -519,11 +519,13 @@ start_pb_handler_(XPLMCommandRef cmd, XPLMCommandPhase phase, void *refcon)
     }
 
     if (push_manual.requested) {
+        bp_cam_cancel();
         manual_bp_start();
+    } else {
+        stop_cam_handler(NULL, xplm_CommandEnd, NULL);
+        if (bp_cam_is_running())
+            return (1);
     }
- 
-
-    stop_cam_handler(NULL, xplm_CommandEnd, NULL); // synchronously stop a possible open cam
 
     // if late_plan_requested always present plan for final review
     if ((late_plan_requested || bp_num_segs() == 0) && !slave_mode)
@@ -813,7 +815,7 @@ connect_first_begin(bool_t emergency)
     bool_t keep_legacy_plan = bp_legacy_routes() && !emergency &&
         !bp_cam_is_running() && bp_num_segs() != 0;
     late_plan_requested = B_TRUE;
-    (void)bp_cam_stop();
+    bp_cam_cancel();
 
     /* Retain a completed legacy pre-plan when its route policy is enabled. */
     if (!keep_legacy_plan && bp_num_segs())
@@ -946,6 +948,7 @@ menu_cb(void *inMenuRef, void *inItemRef)
 
 void bp_done_notify(void)
 {
+    start_after_cam = B_FALSE;
     if (!slave_mode)
     {
         prefs_enable = B_TRUE;
@@ -960,6 +963,22 @@ void bp_done_notify(void)
 #ifndef SLAVE_DEBUG
     bp_tug_name[0] = '\0';
 #endif
+}
+
+void
+bp_planner_cancel_notify(void)
+{
+    start_after_cam = B_FALSE;
+    ground_ops_ui_resume_after_planner();
+    if (!slave_mode) {
+        prefs_enable = !bp_started;
+        start_pb_plan_enable = !bp_started;
+        stop_pb_plan_enable = B_FALSE;
+        start_pb_enable = !bp_started || bp_connected;
+        conn_first_enable = !bp_started;
+        stop_pb_enable = bp_started;
+        enable_menu_items();
+    }
 }
 
 /*
@@ -1450,7 +1469,7 @@ XPluginReceiveMessage(XPLMPluginID from, int msg, void *param)
         bp_nosewheel_status_invalidate(BP_NW_AIRCRAFT_RESET);
         /* Force a reinit to re-read aircraft size params */
         smartcopilot_present = dr_find(&smartcopilot_state, "scp/api/ismaster");
-        stop_cam_handler(NULL, xplm_CommandEnd, NULL);
+        bp_cam_cancel();
         sharedflight_present = dr_find(&sharedflight_state,
                                        "SharedFlight/is_pilot_flying");
         bp_fini();
@@ -1765,7 +1784,8 @@ abort_push_handler(XPLMCommandRef cmd, XPLMCommandPhase phase,
     bp_fini();
     logMsg(BP_INFO_LOG "bp_fini called from abort_push_handler, bp_started = %d", bp_started);
     slave_mode = B_FALSE;
-    coupled_state_change();
+    manual_bp_stop();
+    bp_done_notify();
     return (1);
 }
 

@@ -1819,6 +1819,22 @@ planner_route_select_saved(unsigned slot)
         return;
     }
     planner_gate_routes.slots[slot] = info;
+    if (!route_geometry_feasible(&bp.veh, &bp.segs)) {
+        /* The slot remains occupied and can still be used with more steering
+         * authority. Reject only the active copy, not the persisted route. */
+        bp_delete_all_segs();
+        planner_gate_routes.loaded_slot = -1;
+        planner_gate_routes.save_slot = planner_first_empty_route_slot();
+        planner_gate_routes.dirty = B_FALSE;
+        planner_gate_routes.new_route = B_TRUE;
+        planner_gate_routes.suppress_save = B_FALSE;
+        planner_gate_routes.prompt = PLANNER_ROUTE_PROMPT_NONE;
+        planner_route_show_message("%s", bp_route_infeasible_message());
+        logMsg(BP_WARN_LOG "Gate route slot %u for %s %s exceeds current "
+            "steering limits; saved route retained", slot + 1,
+            planner_gate_context.airport, planner_gate_context.ramp);
+        return;
+    }
     planner_gate_routes.loaded_slot = (int)slot;
     planner_gate_routes.save_slot = (int)slot;
     planner_gate_routes.dirty = B_FALSE;
@@ -1865,6 +1881,10 @@ planner_route_accept_and_close(void)
 
     if (planner_gate_routes.prompt == PLANNER_ROUTE_PROMPT_SELECT)
         return;
+    if (!route_geometry_feasible(&bp.veh, &bp.segs)) {
+        planner_route_show_message("%s", bp_route_infeasible_message());
+        return;
+    }
     policy = gate_route_slot_save_policy(
         planner_gate_context.recognized != B_FALSE,
         list_head(&bp.segs) != NULL,
@@ -2375,6 +2395,7 @@ bp_cam_start(void)
     char *updateAvailable;
     double gate_match_distance = NAN, gate_match_heading = NAN;
     bool_t at_published_start;
+    bool_t rejected_route = B_FALSE;
 
     if (cam_inited || !bp_init())
         return (B_FALSE);
@@ -2488,14 +2509,24 @@ bp_cam_start(void)
         memset(&planner_gate_context, 0, sizeof(planner_gate_context));
         /* Recall the original route without the gate-slot dialog. */
         if (list_head(&bp.segs) == NULL) {
+            bp.preserve_rejected_legacy_route = B_FALSE;
             route_load_legacy(GEO_POS2(dr_getf(&drs.lat), dr_getf(&drs.lon)),
                 dr_getf(&drs.hdg), &bp.segs);
+        }
+        if (!route_geometry_feasible(&bp.veh, &bp.segs)) {
+            bp.preserve_rejected_legacy_route = B_TRUE;
+            bp_delete_all_segs();
+            rejected_route = B_TRUE;
         }
         planner_gate_routes.new_route = list_head(&bp.segs) == NULL;
         planner_gate_routes.suppress_save = B_TRUE;
         logMsg(BP_INFO_LOG "Planner opened with automatic "
             "legacy route recall; gate-slot selection is disabled");
     } else {
+        if (!route_geometry_feasible(&bp.veh, &bp.segs)) {
+            bp_delete_all_segs();
+            rejected_route = B_TRUE;
+        }
         at_published_start = planner_prepare_gate_context(
             &gate_match_distance, &gate_match_heading);
         if (list_head(&bp.segs) == NULL) {
@@ -2579,7 +2610,11 @@ bp_cam_start(void)
         plan_complete = B_FALSE; /* BP_DATAREF plan_complete */
 
     updateAvailable = getPluginUpdateStatus();
-    if (updateAvailable != NULL)
+    if (rejected_route) {
+        planner_route_show_message("%s", bp_route_infeasible_message());
+        logMsg(BP_WARN_LOG "Active route exceeds current steering limits; "
+            "saved route retained, replan required");
+    } else if (updateAvailable != NULL)
     {
         snprintf(update_message, sizeof(update_message), "New version of BetterPushBack available: %s (Use SkunkCrafts Updater to update)", updateAvailable);
         init_bottom_msg(update_message);
@@ -2592,13 +2627,21 @@ bp_cam_start(void)
     return (B_TRUE);
 }
 
-bool_t
-bp_cam_stop(void)
+static bool_t
+bp_cam_close(bool_t accept)
 {
     XPLMCommandRef cockpit_view_cmd;
 
     if (!cam_inited)
         return (B_FALSE);
+
+    /* Reject acceptance, but never block cancellation/forced cleanup. */
+    if (accept && !slave_mode && !route_geometry_feasible(&bp.veh, &bp.segs)) {
+        planner_route_show_message("%s", bp_route_infeasible_message());
+        return (B_FALSE);
+    }
+    if (!accept)
+        bp_delete_all_segs();
 
     if (bp_floop_nightlamp != NULL) {
         XPLMDestroyFlightLoop(bp_floop_nightlamp);
@@ -2616,15 +2659,19 @@ bp_cam_stop(void)
         "cursor reuse %llu",
         (unsigned long long)planner_cursor_solve_count,
         (unsigned long long)planner_cursor_reuse_count);*/
-    if (!slave_mode && list_head(&bp.segs) != NULL) {
+    if (accept && !slave_mode && list_head(&bp.segs) != NULL) {
         if (!emergency_tow_allows_persistent_routes()) {
             logMsg(BP_INFO_LOG "Emergency Tow route accepted for this "
                 "session only; hard persistence guard skipped every gate "
                 "route cache write");
         } else if (bp_legacy_routes()) {
-            logMsg(BP_INFO_LOG "Route accepted; legacy route "
-                "will be saved when pushback starts, without changing "
-                "saved gate slots");
+            if (bp.preserve_rejected_legacy_route)
+                logMsg(BP_INFO_LOG "Route accepted for this operation only; "
+                    "incompatible legacy route retained for other conditions");
+            else
+                logMsg(BP_INFO_LOG "Route accepted; legacy route "
+                    "will be saved when pushback starts, without changing "
+                    "saved gate slots");
         } else if (!planner_gate_context.recognized) {
             logMsg(BP_INFO_LOG "Route remains available for this pushback "
                 "session but was not saved: aircraft did not start at a "
@@ -2705,9 +2752,22 @@ bp_cam_stop(void)
     clear_bottom_msg();
 
     if (!slave_mode)
-        plan_complete = (list_head(&bp.segs) != NULL); /* BP_DATAREF plan_complete */
+        plan_complete = (accept && list_head(&bp.segs) != NULL); /* BP_DATAREF plan_complete */
 
     return (B_TRUE);
+}
+
+bool_t
+bp_cam_stop(void)
+{
+    return bp_cam_close(B_TRUE);
+}
+
+void
+bp_cam_cancel(void)
+{
+    if (bp_cam_close(B_FALSE))
+        bp_planner_cancel_notify();
 }
 
 bool_t

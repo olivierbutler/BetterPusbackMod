@@ -105,6 +105,8 @@ static void tug_set_winch_on(void *value, bool_t on)
 static void bp_reconnect_notify(void) { reconnect_notifications++; }
 static bool emergency_tow_is_active(void) { return false; }
 static void telemetry_stop(void) {}
+static void bp_cam_cancel(void) {}
+static void manual_bp_stop(void) {}
 static void bp_delete_all_segs(void) {}
 static void bp_conf_set_save_enabled(bool enabled) { UNUSED(enabled); }
 static void tug_free(void *value) { UNUSED(value); }
