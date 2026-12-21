@@ -1,9 +1,68 @@
 # Pushback telemetry
 
-Normal builds do not record pushback telemetry. This prevents routine simulator
-use from accumulating a new CSV file after every operation.
+Normal builds contain runtime tracing, but it is off by default. Ordinary use
+does not create trace files.
 
-Telemetry remains available for short, controlled diagnostic sessions while
+## Runtime Trace (Normal Builds)
+
+Write the integer dataref `bp/diagnostics/trace_enabled`:
+
+- `1`: arm tracing, including during an already running pushback; recording
+  starts at the next processed BPB flightloop, without a plugin reload.
+- `0`: stop accepting samples and asynchronously drain/close the current file.
+
+The switch is not persisted. Plugin disable/reload resets it to zero. Ending
+an operation closes its file but leaves tracing armed for the next operation.
+Rapid off/on creates a separate stream and never overwrites an earlier file.
+Stop and start again to recover from a size limit or retry an IO failure.
+
+Read-only diagnostics:
+
+- `bp/diagnostics/trace_status`: 0 off, 1 armed, 2 recording/draining,
+  3 size limit, 4 filesystem/write error, 5 worker startup error.
+- `bp/diagnostics/trace_dropped_samples`: cumulative dropped snapshots since
+  plugin load, including queue overflow or oversized identity strings.
+
+Files are exclusively created under
+`<X-Plane>/Output/BetterPushback/telemetry/trace_YYYYMMDD_HHMMSS_N.csv`.
+There is a fixed 256-snapshot queue, a 64 MiB per-file limit and a 256 MiB budget
+per enable period across operations. Limits reserve space for bounded rows, so
+recording can stop shortly before the nominal limit. No old files are deleted.
+IO errors and limits stop the affected file rather than affecting pushback.
+File creation uses an atomic exclusive descriptor open on all platforms;
+Windows does not depend on the unsupported `fopen("wx")` mode in msvcrt.dll.
+
+Schema 1 captures one row per processed BPB controller frame, not every X-Plane
+flight-model substep. Frame IDs identify dropped samples. All SDK reads and
+producer observations occur on the simulator main thread; copied, bounded
+snapshots cross a single-producer queue. A background thread exclusively owns
+directory creation, CSV formatting, writes, flushes and closes. Disable drains
+asynchronously; plugin unload joins the writer before unloading code.
+
+The trace includes raw route steering and the off-path branch, fixed-axle/line
+geometry, tug heading/speed before and after each attached-pose stage, tug
+steering target and dt, nosewheel command/actual angle, measured heading delta,
+physical P/Q/R, quaternion before the step and the actual BPB quaternion write,
+speed targets, movement factor and BPB's own axial/yaw contributions.
+`force_writes` counts additive contribution pairs; `force_replacements` counts
+explicit force/yaw clears. These are BPB observations, not the aggregate of all
+plugins. `route_owner` is 1 for aircraft guidance, 0 for other/tug guidance,
+and -1 when no line-guidance producer ran. Empty numeric fields mean unavailable;
+the write counters distinguish absent orientation/force writes from zero writes.
+Local trace Z uses BPB's convention, the negative of X-Plane local Z.
+
+Tracing does not alter steering, brakes, physics writes, route selection or RNG.
+SDK dataref writing tools can toggle the switch; adding its name to a read-only
+DRM profile only observes the switch and does not enable recording.
+
+The recorder regression runner is `python3 tests/run_runtime_trace_tests.py`.
+For Windows executable coverage under Wine, run it with `--windows`, set `CXX`
+to the MinGW compiler and optionally set `WINE` to the Wine executable. Wine
+coverage does not replace checking an actual capture in the running simulator.
+
+## Legacy Compile-Time CSV
+
+The older 10 Hz CSV recorder remains available for controlled diagnostic sessions while
 tug behavior is being investigated. Build with `./build_xpl.sh -t`, or pass
 `-DBP_ENABLE_RUNTIME_TELEMETRY=ON` to CMake, to enable it. Do not use a
 telemetry-enabled binary as a normal distribution build.

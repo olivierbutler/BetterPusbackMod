@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import tempfile
+from trace_source import without_trace
 
 
 def function_source(source, name):
@@ -31,7 +32,7 @@ def function_source(source, name):
 
 
 repo = Path(__file__).resolve().parent.parent
-source = (repo / "src/bp.c").read_text()
+source = without_trace((repo / "src/bp.c").read_text())
 upstream = subprocess.check_output(
     ["git", "show", "86c04e3218759905231fe36d0840b9be4c86a959:src/bp.c"],
     cwd=repo, text=True

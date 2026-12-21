@@ -247,6 +247,19 @@ target_link_libraries(bp
     ${LZMA_LIBRARY}
     ${EXTRA_PLATFORM_LIBS})
 
+find_package(Threads REQUIRED)
+target_link_libraries(bp Threads::Threads)
+
+set(BP_TRACE_FINGERPRINT "")
+foreach(trace_source bp.c driving.c xplane.c trace.cpp trace.h)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_SOURCE_DIR}/${trace_source}")
+    file(SHA256 "${CMAKE_SOURCE_DIR}/${trace_source}" trace_hash)
+    string(APPEND BP_TRACE_FINGERPRINT "${trace_hash}")
+endforeach()
+string(SHA256 BP_TRACE_FINGERPRINT "${BP_TRACE_FINGERPRINT}")
+target_compile_definitions(bp PRIVATE BP_TRACE_BUILD_ID="${BP_TRACE_FINGERPRINT}")
+
 set_target_properties(bp PROPERTIES PREFIX "")
 set_target_properties(bp PROPERTIES SUFFIX "")
 

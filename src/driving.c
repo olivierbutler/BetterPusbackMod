@@ -38,6 +38,9 @@
 
 #include "driving.h"
 #include "xplane.h"
+/* BP_TRACE_BEGIN */
+#include "trace.h"
+/* BP_TRACE_END */
 
 #define    SEG_TURN_MULT        0.9    /* leave 10% for oversteer */
 #define    MIN_TURN_RADIUS        1.5    /* in case the aircraft is tiny */
@@ -428,6 +431,10 @@ drive_on_line(const vehicle_pos_t *pos, const vehicle_t *veh,
     *speed_out = speed;
 
     *last_mis_hdg = mis_hdg;
+/* BP_TRACE_BEGIN */
+    bp_trace_route(mis_hdg, rhdg, overcorrecting, steer, speed,
+        line_start.x, line_start.y, line_hdg, fixed_pos.x, fixed_pos.y);
+/* BP_TRACE_END */
 }
 
 static double
