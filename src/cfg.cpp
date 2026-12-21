@@ -32,6 +32,11 @@
 #include <acfutils/intl.h>
 #include <ctype.h>
 #include <stdlib.h>
+/* BP_TUG_SELECTION_BEGIN */
+#include <algorithm>
+#include <string>
+#include <vector>
+/* BP_TUG_SELECTION_END */
 
 #include "bp.h"
 #include "cfg.h"
@@ -346,6 +351,10 @@ private:
   bool_t legacy_routes;
   bool_t fast_ground_handling;
   int pushback_speed_selection;
+/* BP_TUG_SELECTION_BEGIN */
+  std::string tug_model;
+  std::vector<std::string> tug_models;
+/* BP_TUG_SELECTION_END */
   bool_t per_aircraft_is_global;
   bool_t xp11_only;
   bool_t is_destroy;
@@ -401,7 +410,36 @@ void SettingsWindow::initPerAircraftSettings(void) {
                            &magic_squares_height);
   magic_squares_height = MAX(20, MIN(80, magic_squares_height));
 }
+/* BP_TUG_SELECTION_BEGIN */
+static std::vector<std::string> installed_tug_models(void) {
+  std::vector<std::string> tug_models;
+  char *tugdir = mkpathname(bp_xpdir, bp_plugindir, "objects", "tugs", NULL);
+  DIR *dir = opendir(tugdir);
+  if (dir != NULL) {
+    for (struct dirent *entry = readdir(dir); entry != NULL;
+         entry = readdir(dir)) {
+      const char *dot = strrchr(entry->d_name, '.');
+      if (dot == NULL || strcmp(dot, ".tug") != 0)
+        continue;
+      char *config = mkpathname(tugdir, entry->d_name, "info.cfg", NULL);
+      bool_t isdir = B_FALSE;
+      if (file_exists(config, &isdir) && !isdir)
+        tug_models.emplace_back(entry->d_name);
+      free(config);
+    }
+    closedir(dir);
+  }
+  free(tugdir);
+  std::sort(tug_models.begin(), tug_models.end());
+  return tug_models;
+}
+/* BP_TUG_SELECTION_END */
 void SettingsWindow::LoadConfig(void) {
+/* BP_TUG_SELECTION_BEGIN */
+  const char *selected_tug = bp_selected_tug_model();
+  tug_model = selected_tug != NULL ? selected_tug : "";
+  tug_models = installed_tug_models();
+/* BP_TUG_SELECTION_END */
 
   lang = NULL;
   language_list.selected = 0;
@@ -1086,6 +1124,31 @@ void SettingsWindow::buildInterface() {
         const char *speed_choices[] = {_("Normal (1x)"), _("1.5x"), _("2x")};
         (void)ImGui::Combo("##pushback_time_factor", &pushback_speed_selection,
                            speed_choices, 3);
+/* BP_TUG_SELECTION_BEGIN */
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::Text("%s", _("Tug model"));
+        Tooltip(_("Automatic selects any compatible tug. A specific model must "
+                  "be compatible with the aircraft and airport. Emergency Tow "
+                  "and shared cockpit always use automatic selection."));
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(combowithWidth);
+        if (ImGui::BeginCombo("##tug_model", tug_model.empty() ?
+                              _("Automatic") : tug_model.c_str())) {
+          if (ImGui::Selectable(_("Automatic"), tug_model.empty()))
+            tug_model.clear();
+          if (tug_model.empty())
+            ImGui::SetItemDefaultFocus();
+          for (const auto &model : tug_models) {
+            const bool selected = (model == tug_model);
+            if (ImGui::Selectable(model.c_str(), selected))
+              tug_model = model;
+            if (selected)
+              ImGui::SetItemDefaultFocus();
+          }
+          ImGui::EndCombo();
+        }
+/* BP_TUG_SELECTION_END */
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
@@ -1274,6 +1337,9 @@ void SettingsWindow::SaveConfig(void) {
   (void)conf_set_b(bp_conf, "fast_ground_handling", fast_ground_handling);
   conf_set_d(bp_conf, "pushback_time_factor",
              bp_pushback_speed_choice(pushback_speed_selection));
+/* BP_TUG_SELECTION_BEGIN */
+  conf_set_str(bp_conf, "tug_model", tug_model.empty() ? NULL : tug_model.c_str());
+/* BP_TUG_SELECTION_END */
   (void)bp_conf_save();
   set_pref_widget_status(B_FALSE);
   bp_sched_reload();
@@ -1376,6 +1442,16 @@ double bp_pushback_speed_factor(void) {
     return 1.0;
   return bp_pushback_speed_normalize(factor);
 }
+/* BP_TUG_SELECTION_BEGIN */
+
+const char *bp_selected_tug_model(void) {
+  const char *model = NULL;
+  if (bp_conf != NULL && conf_get_str(bp_conf, "tug_model", &model) &&
+      model != NULL && *model != '\0')
+    return model;
+  return NULL;
+}
+/* BP_TUG_SELECTION_END */
 
 bool_t bp_conf_save(void) {
   char *path = mkpathname(CONF_DIRS, NULL);

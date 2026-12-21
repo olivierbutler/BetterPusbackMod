@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +11,7 @@ typedef struct { double lat, lon; } geo_pos2_t;
 typedef struct { double lat, lon, alt; } geo_pos3_t;
 typedef struct seg_s {
     struct seg_s *next;
+    struct { void *prev, *next; } node;
     vect3_t start;
     double heading;
     int id, local;
@@ -24,6 +26,10 @@ typedef struct route_s {
 typedef struct { route_t *head; } avl_tree_t;
 
 #define ASSERT(expr) assert(expr)
+#define B_FALSE 0
+#define B_TRUE 1
+#define BP_WARN_LOG ""
+#define logMsg(...) ((void)0)
 #define ASSERT3P(a, op, b) assert((a) op (b))
 #define GEO_POS3(lat_, lon_, alt_) ((geo_pos3_t){ (lat_), (lon_), (alt_) })
 #define AVL_NEXT(table, route) ((void)(table), (route)->next)
@@ -57,7 +63,22 @@ static void list_insert_tail(list_t *list, seg_t *seg) {
     *tail = seg;
     seg->next = NULL;
 }
-static void seg_world2local(seg_t *seg) { seg->local = 1; }
+static bool_t seg_world2local(seg_t *seg) { seg->local = 1; return B_TRUE; }
+static void list_create(list_t *list, size_t size, size_t offset) {
+    (void)size; (void)offset;
+    list->head = NULL;
+}
+static seg_t *list_remove_head(list_t *list) {
+    seg_t *head = list->head;
+    if (head != NULL) list->head = head->next;
+    return head;
+}
+static void list_destroy(list_t *list) { assert(list->head == NULL); }
+static void list_move_tail(list_t *dest, list_t *source) {
+    assert(dest->head == NULL);
+    dest->head = source->head;
+    source->head = NULL;
+}
 static void list_free(list_t *list) {
     while (list->head != NULL) {
         seg_t *seg = list->head;

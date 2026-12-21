@@ -7,7 +7,7 @@ import hashlib
 import re
 import subprocess
 import tempfile
-from trace_source import without_trace
+from towbar_source import without_towbar
 
 
 def function(source, name):
@@ -39,7 +39,7 @@ metadata = source[source.index("/* Stable semantic values"):
 reasons = header[header.index("/* Version-1 nosewheel status reasons"):
                  header.index("bool_t bp_init(void);")]
 names = (
-    "bp_boot_init", "bp_shut_fini", "pb_enter_ungrabbing",
+    "is_towbar", "bp_boot_init", "bp_shut_fini", "pb_enter_ungrabbing",
     "pb_step_connect_grab", "pb_step_connect_winch", "pb_step_lift",
     "pb_step_lowering", "pb_step_ungrabbing_grab",
     "pb_step_ungrabbing_winch", "recon_handler"
@@ -67,7 +67,7 @@ for pattern in (r"dr_set\w*\(&drs\.(?:leg_len|lbrake|rbrake|parkbrake)\b",
                 r"bp\.anim\.nosewheel_rot_spd\s*=",
                 r"dr_getvf32\(&drs\.tire_rot_spd",
                 r"^\s*brakes_set\(B_(?:TRUE|FALSE)\);"):
-    assert sites(source, pattern) == sites(baseline, pattern), pattern
+    assert sites(without_towbar(source), pattern) == sites(baseline, pattern), pattern
 
 
 def custody_path(text):
@@ -83,7 +83,7 @@ def custody_path(text):
 for pattern in (r"\b(?:dr_set\w*|brakes_set|push_at_speed|turn_nosewheel)\s*\(",
                 r"bp\.(?:step\s*(?:\+\+|=)|anim\.nosewheel_rot_spd\s*=)",
                 r"dr_getvf32\(&drs\.tire_rot_spd"):
-    assert sites(custody_path(source), pattern) == sites(custody_path(baseline), pattern)
+    assert sites(custody_path(without_towbar(source)), pattern) == sites(custody_path(baseline), pattern)
 assert "crc64_rand" not in metadata and "crc64_srand" not in metadata
 for name in ("bp_start", "bp_stop", "bp_state_init", "bp_fini", "bp_complete"):
     assert "nw_" in function(source, name), name

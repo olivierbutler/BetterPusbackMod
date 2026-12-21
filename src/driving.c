@@ -26,6 +26,7 @@
 #include <stddef.h>
 #include <string.h>
 #include <errno.h>
+#include <float.h>
 
 #include <acfutils/helpers.h>
 #include <acfutils/math.h>
@@ -779,22 +780,88 @@ ang_vel_speed_limit(const vehicle_t *veh, double steer, double speed) {
     return (speed);
 }
 
+#define ROUTE_PROJECTION_MAX_PASSES 4
+#define ROUTE_PROJECTION_EPSILON_M 0.01
+
+static bool_t
+route_projection_geo_valid(geo_pos2_t p) {
+    return (isfinite(p.lat) && isfinite(p.lon) &&
+        fabs(p.lat) <= 90 && fabs(p.lon) <= 180);
+}
+
+static bool_t
+route_projection_local_valid(double x, double y, double z) {
+    return (isfinite(x) && isfinite(y) && isfinite(z) &&
+        fabs(x) <= FLT_MAX && fabs(y) <= FLT_MAX && fabs(z) <= FLT_MAX);
+}
+
+static bool_t
+geo_to_terrain_local(XPLMProbeRef probe, geo_pos2_t geo, vect2_t *out) {
+    double x, y, z;
+
+    if (!route_projection_geo_valid(geo))
+        return (B_FALSE);
+    XPLMWorldToLocal(geo.lat, geo.lon, 0, &x, &y, &z);
+    if (!route_projection_local_valid(x, y, z))
+        return (B_FALSE);
+    for (unsigned i = 0; i < ROUTE_PROJECTION_MAX_PASSES; i++) {
+        XPLMProbeInfo_t hit = {.structSize = sizeof(hit)};
+        double lat, lon, alt, nx, ny, nz;
+
+        if (XPLMProbeTerrainXYZ(probe, x, 0, z, &hit) != xplm_ProbeHitTerrain ||
+            !route_projection_local_valid(hit.locationX, hit.locationY,
+                hit.locationZ))
+            return (B_FALSE);
+        XPLMLocalToWorld(hit.locationX, hit.locationY, hit.locationZ,
+            &lat, &lon, &alt);
+        if (!route_projection_geo_valid(GEO_POS2(lat, lon)) || !isfinite(alt))
+            return (B_FALSE);
+        XPLMWorldToLocal(geo.lat, geo.lon, alt, &nx, &ny, &nz);
+        if (!route_projection_local_valid(nx, ny, nz))
+            return (B_FALSE);
+        /* Re-probe the corrected location before accepting convergence. */
+        if (i > 0 && hypot(nx - x, nz - z) <= ROUTE_PROJECTION_EPSILON_M) {
+            *out = VECT2(nx, -nz);
+            return (B_TRUE);
+        }
+        x = nx;
+        z = nz;
+    }
+    return (B_FALSE);
+}
+
 /* Converts a seg_t from using geographic to local coordinates */
-void
+bool_t
 seg_world2local(seg_t *seg) {
-    double unused;
+    vect2_t start, end;
+    double length = 0;
 
     if (seg->have_local_coords)
-        return;
+        return (B_TRUE);
+    if (!seg->have_world_coords ||
+        !route_projection_geo_valid(seg->start_pos_geo) ||
+        !route_projection_geo_valid(seg->end_pos_geo))
+        return (B_FALSE);
 
-    XPLMWorldToLocal(seg->start_pos_geo.lat, seg->start_pos_geo.lon, 0,
-                     &seg->start_pos.x, &unused, &seg->start_pos.y);
-    XPLMWorldToLocal(seg->end_pos_geo.lat, seg->end_pos_geo.lon, 0,
-                     &seg->end_pos.x, &unused, &seg->end_pos.y);
-    /* X-Plane's Z axis is flipped to ours */
-    seg->start_pos.y = -seg->start_pos.y;
-    seg->end_pos.y = -seg->end_pos.y;
+    XPLMProbeRef probe = XPLMCreateProbe(xplm_ProbeY);
+    if (probe == NULL)
+        return (B_FALSE);
+    bool_t ok = geo_to_terrain_local(probe, seg->start_pos_geo, &start) &&
+        geo_to_terrain_local(probe, seg->end_pos_geo, &end);
+    XPLMDestroyProbe(probe);
+    if (!ok)
+        return (B_FALSE);
+    if (seg->type == SEG_TYPE_STRAIGHT) {
+        length = vect2_dist(start, end);
+        if (!isfinite(length))
+            return (B_FALSE);
+    }
+    seg->start_pos = start;
+    seg->end_pos = end;
+    if (seg->type == SEG_TYPE_STRAIGHT)
+        seg->len = length;
     seg->have_local_coords = B_TRUE;
+    return (B_TRUE);
 }
 
 /* Converts a seg_t from using local to geographic coordinates */
@@ -1104,6 +1171,31 @@ route_save(const list_t *segs) {
     routes_free(t);
 }
 
+static bool_t
+route_copy_local(const list_t *source, list_t *destination) {
+    list_t staged;
+    seg_t *copy;
+
+    ASSERT(list_head(destination) == NULL);
+    list_create(&staged, sizeof(seg_t), offsetof(seg_t, node));
+    for (seg_t *s = list_head(source); s; s = list_next(source, s)) {
+        copy = safe_calloc(1, sizeof(*copy));
+        memcpy(copy, s, sizeof(*copy));
+        memset(&copy->node, 0, sizeof(copy->node));
+        if (!seg_world2local(copy)) {
+            free(copy);
+            while ((copy = list_remove_head(&staged)) != NULL)
+                free(copy);
+            list_destroy(&staged);
+            return (B_FALSE);
+        }
+        list_insert_tail(&staged, copy);
+    }
+    list_move_tail(destination, &staged);
+    list_destroy(&staged);
+    return (B_TRUE);
+}
+
 /*
  * Given a start position and heading, attempts to reload the driving
  * segments used last from this position. The resulting segments are
@@ -1127,13 +1219,8 @@ route_load(geo_pos2_t start_pos, double start_hdg, list_t *segs) {
 
     r = avl_find(t, &srch, NULL);
     if (r != NULL) {
-        for (seg_t *seg = list_head(&r->segs); seg != NULL;
-             seg = list_next(&r->segs, seg)) {
-            seg_t *seg2 = safe_calloc(1, sizeof(*seg2));
-            memcpy(seg2, seg, sizeof(*seg2));
-            seg_world2local(seg2);
-            list_insert_tail(segs, seg2);
-        }
+        if (!route_copy_local(&r->segs, segs))
+            logMsg(BP_WARN_LOG "Saved route projection failed");
     }
 
     routes_free(t);
@@ -1193,13 +1280,8 @@ route_load_legacy(geo_pos2_t start_pos, double start_hdg, list_t *segs) {
     anchor.hdg = start_hdg;
     route = legacy_route_find(table, &anchor);
     if (route != NULL) {
-        for (seg_t *seg = list_head(&route->segs); seg != NULL;
-            seg = list_next(&route->segs, seg)) {
-            seg_t *copy = safe_calloc(1, sizeof(*copy));
-            memcpy(copy, seg, sizeof(*copy));
-            seg_world2local(copy);
-            list_insert_tail(segs, copy);
-        }
+        if (!route_copy_local(&route->segs, segs))
+            logMsg(BP_WARN_LOG "Saved route projection failed");
     }
     routes_free(table);
 }

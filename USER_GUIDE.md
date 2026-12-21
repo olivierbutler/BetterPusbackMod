@@ -221,6 +221,22 @@ factor. Distribution builds keep runtime telemetry disabled by default.
 When diagnostic recording is enabled, a changed movement profile starts a new
 CSV segment so its metadata stays correct across automatic/manual switches.
 
+### Tug model and articulated towbar (experimental)
+
+In **Preferences > Miscellaneous > Tug model**, choose **Automatic** (the
+default) to select a compatible tug at random, or select an installed model
+such as `TEVY-Towbar.tug` and Save. All aircraft, airport and model compatibility
+checks remain active. If the requested model is missing or incompatible, BPB
+reports the problem instead of silently substituting another model. Choose
+Automatic to return to the ordinary selection. Emergency Tow and shared cockpit
+always use automatic selection and do not support towbar models.
+
+The articulated towbar tractor keeps the aircraft on its own nose gear and
+uses the existing pushback controls, Fast Ground Handling and speed settings.
+It does not lift the gear or take ownership of nosewheel rotation. This is an
+experimental generic towbar model, not an aircraft-specific towing certification.
+See [Towbar design](TOWBAR_DESIGN.md) for geometry, credit and test coverage.
+
 ## 5. Saved routes
 
 The default-off **Legacy route recall** preference selects the original

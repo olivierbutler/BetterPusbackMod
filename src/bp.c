@@ -81,6 +81,9 @@
 /* BP_TRACE_END */
 #include "wing_walker_logic.h"
 #include "xplane.h"
+/* BP_TOWBAR_BEGIN */
+#include "towbar_route.h"
+/* BP_TOWBAR_END */
 
 #define    MIN_XPLANE_VERSION    11550    /* X-Plane 11.55 */
 #define    MIN_XPLANE_VERSION_STR    "11.55"    /* X-Plane 11.55 */
@@ -535,6 +538,15 @@ nw_tug_basis(void)
         return (B_FALSE);
     }
     ti = bp_ls.tug->info;
+/* BP_TOWBAR_BEGIN */
+    if (ti->lift_type == LIFT_TOWBAR) {
+        /* V1 only describes lifting mechanisms. A towbar never owns
+         * the rolling angle, and uses the existing XP passthrough. */
+        nw_status.lift_kind = -1;
+        nw_clear_authority();
+        return (B_TRUE);
+    }
+/* BP_TOWBAR_END */
     if ((ti->lift_type != LIFT_GRAB && ti->lift_type != LIFT_WINCH) ||
         !isfinite(ti->lift_height) || ti->lift_height <= 0) {
         nw_fault(BP_NW_INVALID_GEOMETRY);
@@ -644,6 +656,14 @@ nw_observe_step(void)
 {
     if (bp_ls.tug != NULL)
         (void)nw_tug_basis();
+/* BP_TOWBAR_BEGIN */
+    if (bp_ls.tug != NULL && bp_ls.tug->info->lift_type == LIFT_TOWBAR) {
+        nw_phase(bp.step < PB_STEP_GRABBING ? NW_APPROACH :
+            bp.step < PB_STEP_WAITING4OK2DISCO ? NW_CAPTURE_PREP :
+            NW_RELEASED_CLEARING);
+        return;
+    }
+/* BP_TOWBAR_END */
     switch (bp.step) {
     case PB_STEP_OFF:
         nw_phase(NW_IDLE);
@@ -830,6 +850,10 @@ static bool_t read_acf_file_info(void);
 static float bp_run(float elapsed, float elapsed2, int counter, void *refcon);
 
 static void bp_complete(void);
+/* BP_TOWBAR_BEGIN */
+static bool_t is_towbar(void);
+static bool_t motion_observation_valid(void);
+/* BP_TOWBAR_END */
 
 static void tug_pos_update(vect2_t my_pos, double my_hdg, bool_t pos_only);
 
@@ -2046,6 +2070,13 @@ bp_gather(void) {
     bp.cur_pos.pos = VECT2(dr_getf(&drs.local_x),
                            -dr_getf(&drs.local_z));
     double hdg = dr_getf(&drs.hdg);
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar() && !isfinite(hdg)) {
+        bp.cur_pos.hdg = bp.cur_pos.spd = NAN;
+        bp.cur_t = dr_getf(&drs.sim_time);
+        return;
+    }
+/* BP_TOWBAR_END */
     bp.cur_pos.hdg = (motion.armed && !isfinite(hdg)) ? NAN : normalize_hdg(hdg);
     bp.cur_pos.spd = vect2_dotprod(hdg2dir(bp.cur_pos.hdg),
                                    VECT2(dr_getf(&drs.local_vx), -dr_getf(&drs.local_vz)));
@@ -2114,6 +2145,86 @@ motion_invalid_sample(const char *reason)
     motion_discontinuity();
     motion_fault(reason);
 }
+/* BP_TOWBAR_BEGIN */
+
+static bool_t
+is_towbar(void)
+{
+    return bp_ls.tug != NULL && bp_ls.tug->info->lift_type == LIFT_TOWBAR;
+}
+
+static double
+towbar_short_approach(double original)
+{
+    return is_towbar() ? fmax(original, bp_ls.tug->info->apch_dist + 3) : original;
+}
+
+/* Position closure at both pins. All heading/steering evolution belongs
+ * to the flight-loop owner below, never the drawing/instance update. */
+static vect2_t
+towbar_origin(vect2_t pos, double hdg, const bp_bar_state_t *bar)
+{
+    const bp_bar_geometry_t *g = &bp_ls.tug->info->bar;
+    vect2_t nose = vect2_add(pos, vect2_scmul(hdg2dir(hdg), -bp.acf.nw_z));
+    double bh = normalize_hdg(hdg + BP_BAR_DEG(bar->a));
+    double th = normalize_hdg(bh + BP_BAR_DEG(bar->b));
+    vect2_t hitch = vect2_add(nose, vect2_scmul(hdg2dir(bh),
+        bp_bar_span(g, bar->pitch)));
+    return vect2_add(hitch, vect2_scmul(hdg2dir(th), -g->hitch_z));
+}
+
+static bool_t
+towbar_connection_pitch(double *pitch)
+{
+    const tug_info_t *ti = bp_ls.tug->info;
+    return bp_bar_pitch(&ti->bar, ti->height, bp.acf.tirrad, pitch);
+}
+
+static void
+towbar_update(vect2_t pos, double hdg, bool_t pos_only)
+{
+    tug_t *tug = bp_ls.tug;
+    bp_bar_state_t *s = &tug->bar;
+    if (!s->attached)
+        return;
+    if (!isfinite(pos.x) || !isfinite(pos.y) || !isfinite(hdg))
+        return;
+    if (!pos_only && !slave_mode) {
+        s->sample_valid = true;
+        vect2_t old_dir = hdg2dir(bp.last_pos.hdg);
+        vect2_t new_dir = hdg2dir(hdg);
+        vect2_t delta = vect2_add(vect2_sub(pos, bp.last_pos.pos),
+            vect2_scmul(vect2_sub(new_dir, old_dir), -bp.acf.nw_z));
+        vect2_t bar_dir = hdg2dir(normalize_hdg(bp.last_pos.hdg + BP_BAR_DEG(s->a)));
+        double v = vect2_dotprod(delta, bar_dir) / bp.d_t;
+        double lateral = vect2_dotprod(delta, vect2_norm(bar_dir, B_TRUE)) / bp.d_t;
+        bool_t moving = bp.step >= PB_STEP_STARTING && bp.step <= PB_STEP_STOPPING;
+        if (moving && bp_coupling_active())
+            motion_fault("Towbar pushback stopped: shared cockpit connected");
+        if (moving && !motion.reanchor && !motion.fault &&
+            !bp_bar_advance(s, bp_bar_span(&tug->info->bar, s->pitch),
+                tug->info->rear_z - tug->info->bar.hitch_z,
+                bp.veh.wheelbase, tug->veh.wheelbase,
+                BP_BAR_RAD(fmin(bp.veh.max_steer, 80)),
+                BP_BAR_RAD(tug->veh.max_steer), BP_BAR_RAD(tug->info->bar.max_yaw),
+                v, lateral, BP_BAR_RAD(bp.d_pos.hdg), bp.d_t)) {
+            s->sample_valid = false;
+            motion_fault("Towbar pushback stopped: articulation limit or invalid motion");
+        }
+        if (!moving || motion.reanchor || motion.fault) {
+            s->speed = 0;
+            s->steer = 0;
+        }
+        double steer = BP_BAR_DEG(s->a);
+        dr_setvf(&drs.tire_steer_cmd, &steer, bp.acf.nw_i, 1);
+        tug->cur_steer = BP_BAR_DEG(s->steer);
+    }
+    tug_set_pos(tug, towbar_origin(pos, hdg, s),
+        normalize_hdg(hdg + BP_BAR_DEG(s->a + s->b)), s->speed);
+    if (!pos_only && motion_factor() > 1)
+        motion.previous_tug_speed = s->speed;
+}
+/* BP_TOWBAR_END */
 
 static void
 turn_nosewheel_fast(double request, double factor)
@@ -2187,6 +2298,18 @@ invalid:
 
 static void
 turn_nosewheel(double req_steer) {
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar()) {
+        bp_ls.tug->bar.path_active = false;
+        if (isfinite(req_steer)) {
+            double request = bp_bar_clamp(req_steer,
+                -bp.veh.max_steer, bp.veh.max_steer);
+            bp_ls.tug->bar.request = BP_BAR_RAD(request);
+            bp_telem.nosewheel_steer_request_deg = request;
+        }
+        return;
+    }
+/* BP_TOWBAR_END */
     double factor = motion_factor();
     if (factor != 1) {
         turn_nosewheel_fast(req_steer, factor);
@@ -2392,6 +2515,34 @@ push_at_speed(double targ_speed, double max_accel, bool_t allow_snd_ctl,
     double raw_targ_speed = targ_speed;
     double factor = motion_factor();
     double surface_limit = 0;
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar() && bp_ls.tug->bar.attached) {
+        int contact;
+        if (!bp_ls.tug->bar.sample_valid ||
+            !motion_observation_valid() || !isfinite(bp.d_t) || bp.d_t <= 0 ||
+            bp.d_t > 0.1 || !isfinite(bp.d_pos.spd) ||
+            !isfinite(bp.d_pos.hdg) || !isfinite(bp.d_pos.pos.x) ||
+            !isfinite(bp.d_pos.pos.y) ||
+            dr_getvi(&drs.gear_on_ground, &contact, bp.acf.nw_i, 1) != 1 ||
+            contact != 1) {
+            bp.last_force = bp.motion_integral = 0;
+            bp.tug_weight_force = 0;
+            motion_fault("Towbar pushback stopped: invalid motion or nose gear contact");
+            return;
+        }
+    }
+    if (is_towbar() && factor == 1) {
+        if (motion_pilot_interrupt()) {
+            bp.last_force = 0;
+            tug_set_TE_snd(bp_ls.tug, 0, bp.d_t);
+            dr_setf(&drs.axial_force, 0);
+            dr_setf(&drs.rot_force_N, 0);
+            return;
+        }
+        if (motion.fault && targ_speed != 0)
+            return;
+    }
+/* BP_TOWBAR_END */
 
     if (factor != 1) {
         if (dr_getvf(&drs.tire_steer_cmd, &steer, bp.acf.nw_i, 1) != 1) {
@@ -2417,6 +2568,10 @@ push_at_speed(double targ_speed, double max_accel, bool_t allow_snd_ctl,
         if (factor != 1) {
             /* Preserve the legacy tug-speed cap in longitudinal units. */
             double defl = rel_hdg(bp.cur_pos.hdg, bp_ls.tug->pos.hdg);
+/* BP_TOWBAR_BEGIN */
+            if (is_towbar())
+                defl = BP_BAR_DEG(bp_ls.tug->bar.a);
+/* BP_TOWBAR_END */
             surface_limit *= MAX(cos(DEG2RAD(defl)), 0.1);
         }
         targ_speed = MIN(MAX(targ_speed, -surface_limit), surface_limit);
@@ -3267,6 +3422,12 @@ bp_stop(void) {
             motion_pilot_interrupt()))
             bp.stop_from_pause_hold = B_TRUE;
     }
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar() && fabs(bp.cur_pos.spd) < SPEED_COMPLETE_THRESH &&
+        (bp.pause_requested || bp.reverse_t != 0 || bp.light_warn ||
+        motion_pilot_interrupt()))
+        bp.stop_from_pause_hold = B_TRUE;
+/* BP_TOWBAR_END */
     if (bp.stop_from_pause_hold) {
         logMsg(BP_INFO_LOG "End operation confirmed from stationary pause "
             "hold; preserving zero speed through parking-brake request");
@@ -3277,6 +3438,15 @@ bp_stop(void) {
     /* prevent trying to reach segment end hdg and apply correct back */
     bp.last_hdg = NAN;
     seg = motion_factor() > 1 ? list_head(&bp.segs) : list_tail(&bp.segs);
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar()) {
+        seg = list_head(&bp.segs);
+        if (fabs(bp.cur_pos.spd) >= SPEED_COMPLETE_THRESH) {
+            bp.last_seg_is_back = bp.cur_pos.spd < 0;
+            seg = NULL;
+        }
+    }
+/* BP_TOWBAR_END */
     if (seg != NULL)
         bp.last_seg_is_back = seg->backward;
     bp_delete_all_segs();
@@ -3401,6 +3571,10 @@ motion_terminal_steer(const seg_t *seg, const vehicle_pos_t *pos, double *steer)
  */
 static vehicle_pos_t
 corr_acf_pos(void) {
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar())
+        return bp.cur_pos;
+/* BP_TOWBAR_END */
     vect2_t dir = hdg2dir(bp.cur_pos.hdg);
     vect2_t main_pos = vect2_add(bp.cur_pos.pos,
                                  vect2_scmul(dir, -bp.acf.main_z));
@@ -3623,6 +3797,12 @@ bp_run_push(bool_t hold_requested) {
          * the driver changing gear and flipping around.
          */
         if (bp.reverse_t != 0.0) {
+/* BP_TOWBAR_BEGIN */
+            if (is_towbar() && fabs(bp.cur_pos.spd) >= SPEED_COMPLETE_THRESH) {
+                push_at_speed(0, bp.veh.max_accel, B_TRUE, B_TRUE);
+                break;
+            }
+/* BP_TOWBAR_END */
             if (bp.cur_t - bp.reverse_t <
                 artificial_delay(2 * STATE_TRANS_DELAY) ||
                 (factor > 1 && fabs(bp.cur_pos.spd) >= SPEED_COMPLETE_THRESH)) {
@@ -3672,6 +3852,24 @@ bp_run_push(bool_t hold_requested) {
                 steer = 0;
             bp_telem.applied_steer_cmd_deg = steer;
             turn_nosewheel(steer);
+/* BP_TOWBAR_BEGIN */
+            if (is_towbar() && !seg->backward) {
+                tug_t *tug = bp_ls.tug;
+                bp_bar_state_t *bar = &tug->bar;
+                vect2_t main = vect2_add(corr_pos.pos,
+                    vect2_scmul(hdg2dir(corr_pos.hdg), -bp.acf.main_z));
+                bar->tractor_curvature = bp_bar_forward_curvature(&bp.segs,
+                    main, corr_pos.hdg, bp.veh.wheelbase,
+                    bp_bar_span(&tug->info->bar, bar->pitch),
+                    tug->info->rear_z - tug->info->bar.hitch_z, bar);
+                bar->path_active = true;
+                if (!isfinite(bar->tractor_curvature)) {
+                    motion_fault("Towbar pushback stopped: invalid route projection");
+                    push_at_speed(0, bp.veh.max_accel, B_TRUE, B_TRUE);
+                    return B_TRUE;
+                }
+            }
+/* BP_TOWBAR_END */
             if (factor > 1 && !hold_requested) {
                 /* G1 will use the angle just written by turn_nosewheel. */
                 double applied;
@@ -3696,6 +3894,10 @@ bp_run_push(bool_t hold_requested) {
             if (factor == 1) {
                 /* Only the legacy regulator measures speed along the tug. */
                 double nw_defl = rel_hdg(bp.cur_pos.hdg, bp_ls.tug->pos.hdg);
+/* BP_TOWBAR_BEGIN */
+                if (is_towbar())
+                    nw_defl = BP_BAR_DEG(bp_ls.tug->bar.a);
+/* BP_TOWBAR_END */
                 speed /= MAX(cos(DEG2RAD(nw_defl)), 0.1);
             }
             if (hold_requested) {
@@ -3839,6 +4041,11 @@ bool_t manual_bp_is_running(void) {
  */
 static void
 bp_complete(void) {
+/* BP_TOWBAR_BEGIN */
+    const bool_t restore_leg = !is_towbar();
+    const bool_t release_brakes = restore_leg || !bp.reconnect ||
+        bp_ls.tug->bar.attached;
+/* BP_TOWBAR_END */
     bool_t emergency_session = emergency_tow_is_active();
     bool_t emergency_completed = emergency_session &&
         bp.step == PB_STEP_DRIVING_AWAY;
@@ -3879,8 +4086,14 @@ bp_complete(void) {
 
     if (!slave_mode) {
         dr_seti(&drs.override_steer, 0);
+/* BP_TOWBAR_BEGIN */
+        if (release_brakes)
+/* BP_TOWBAR_END */
         if (!bp.fast_brakes_relinquished)
             brakes_set(B_FALSE);
+/* BP_TOWBAR_BEGIN */
+        if (restore_leg)
+/* BP_TOWBAR_END */
         dr_setvf(&drs.leg_len, &bp.acf.nw_len, bp.acf.nw_i, 1);
     }
 
@@ -4004,6 +4217,11 @@ pb_step_tug_load(void) {
         if (tug_starts_next_plane) {
             p_start = vect2_add(bp.cur_pos.pos, vect2_scmul(dir,
                                                             -bp.acf.nw_z + TUG_APPCH_SHORT_DIST));
+/* BP_TOWBAR_BEGIN */
+            if (is_towbar())
+                p_start = vect2_add(bp.cur_pos.pos, vect2_scmul(dir,
+                    -bp.acf.nw_z + towbar_short_approach(TUG_APPCH_SHORT_DIST)));
+/* BP_TOWBAR_END */
             tug_set_pos(bp_ls.tug, p_start, normalize_hdg(bp.cur_pos.hdg), 0);
         } else {
             p_start = vect2_add(bp.cur_pos.pos, vect2_scmul(dir,
@@ -4034,9 +4252,23 @@ pb_step_start(void) {
         if (tug_starts_next_plane) {
             left_off = vect2_add(bp.cur_pos.pos, vect2_scmul(dir,
                                                             -bp.acf.nw_z + TUG_APPCH_SHORT_DIST));
+/* BP_TOWBAR_BEGIN */
+            if (is_towbar())
+                left_off = vect2_add(bp.cur_pos.pos, vect2_scmul(dir,
+                    -bp.acf.nw_z + towbar_short_approach(TUG_APPCH_SHORT_DIST)));
+/* BP_TOWBAR_END */
             tug_set_pos(bp_ls.tug, left_off, normalize_hdg(bp.cur_pos.hdg), 0.1 * bp_ls.tug->veh.max_fwd_spd);                                                
             p_end = vect2_add(bp.cur_pos.pos, vect2_scmul(dir,
                                                         (-bp.acf.nw_z) + bp_ls.tug->info->apch_dist));
+/* BP_TOWBAR_BEGIN */
+            if (is_towbar()) {
+                if (!tug_drive2point(bp_ls.tug, p_end, bp.cur_pos.hdg)) {
+                    XPLMSpeakString(_("Towbar tug cannot plan a clear path"));
+                    bp_complete();
+                    return;
+                }
+            } else
+/* BP_TOWBAR_END */
              VERIFY(tug_drive2point(bp_ls.tug, p_end, bp.cur_pos.hdg));
         } else {
             left_off = vect2_add(bp.cur_pos.pos, vect2_scmul(dir,
@@ -4046,9 +4278,23 @@ pb_step_start(void) {
             p_end = vect2_add(bp.cur_pos.pos, vect2_scmul(dir,
                                                         (-bp.acf.nw_z) + bp_ls.tug->info->apch_dist));
 
+/* BP_TOWBAR_BEGIN */
+            if (is_towbar()) {
+                if (!tug_drive2point(bp_ls.tug, left_off,
+                    normalize_hdg(bp.cur_pos.hdg - 90)) ||
+                    !tug_drive2point(bp_ls.tug, p_end, bp.cur_pos.hdg)) {
+                    XPLMSpeakString(_("Towbar tug cannot plan a clear path"));
+                    bp_complete();
+                    return;
+                }
+            } else {
+/* BP_TOWBAR_END */
             VERIFY(tug_drive2point(bp_ls.tug, left_off,
                                 normalize_hdg(bp.cur_pos.hdg - 90)));
             VERIFY(tug_drive2point(bp_ls.tug, p_end, bp.cur_pos.hdg));
+/* BP_TOWBAR_BEGIN */
+            }
+/* BP_TOWBAR_END */
         }
     } else {
         for (seg_t *seg = list_head(&bp.segs); seg != NULL;
@@ -4125,6 +4371,28 @@ pb_step_waiting_for_pbrake(void) {
     }
 
     dir = hdg2dir(bp_ls.tug->pos.hdg);
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar()) {
+        bp_bar_state_t *s = &bp_ls.tug->bar;
+        bp_bar_state_t target = *s;
+        if (!towbar_connection_pitch(&target.pitch)) {
+            XPLMSpeakString(_("Towbar tug cannot reach the aircraft tow pin"));
+            bp_complete();
+            return;
+        }
+        p_end = towbar_origin(bp.cur_pos.pos, bp.cur_pos.hdg, &target);
+        s->approach_pitch = target.pitch;
+        s->approach_distance = vect2_dist(bp_ls.tug->pos.pos, p_end);
+        if (!tug_drive2point(bp_ls.tug, p_end, bp.cur_pos.hdg)) {
+            XPLMSpeakString(_("Towbar tug cannot reach the aircraft tow pin"));
+            bp_complete();
+            return;
+        }
+        bp.step++;
+        bp.step_start_t = bp.cur_t;
+        return;
+    } else
+/* BP_TOWBAR_END */
     if (bp_ls.tug->info->lift_type == LIFT_GRAB) {
         p_end = vect2_add(bp_ls.tug->pos.pos, vect2_scmul(dir,
                                                           -(bp_ls.tug->info->apch_dist +
@@ -4141,6 +4409,19 @@ pb_step_waiting_for_pbrake(void) {
 
 static void
 pb_step_driving_up_connect(void) {
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar()) {
+        bp_bar_state_t *s = &bp_ls.tug->bar;
+        bp_bar_state_t target = *s;
+        target.pitch = s->approach_pitch;
+        double remaining = vect2_dist(bp_ls.tug->pos.pos,
+            towbar_origin(bp.cur_pos.pos, bp.cur_pos.hdg, &target));
+        double fraction = bp_fast_ground_handling() ? 1 :
+            1 - bp_bar_clamp(remaining / fmax(s->approach_distance, 0.01), 0, 1);
+        double carry = BP_BAR_RAD(bp_ls.tug->info->bar.carry_pitch);
+        s->pitch = carry + fraction * (s->approach_pitch - carry);
+    }
+/* BP_TOWBAR_END */
     if (!slave_mode && !cfg_ignore_park_break)
         brakes_set(B_TRUE);
     if (!tug_is_stopped(bp_ls.tug)) {
@@ -4264,6 +4545,40 @@ pb_step_connect_winch(void) {
 
 static void
 pb_step_grab(void) {
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar()) {
+        tug_t *tug = bp_ls.tug;
+        bp_bar_state_t *s = &tug->bar;
+        if (!s->attached) {
+            if (!towbar_connection_pitch(&s->pitch) ||
+                vect2_dist(tug->pos.pos,
+                    towbar_origin(bp.cur_pos.pos, bp.cur_pos.hdg, s)) > 1 ||
+                fabs(rel_hdg(tug->pos.hdg, normalize_hdg(bp.cur_pos.hdg +
+                    BP_BAR_DEG(s->a + s->b)))) > 5) {
+                XPLMSpeakString(_("Towbar tug cannot reach the aircraft tow pin"));
+                bp_complete();
+                return;
+            }
+            s->attached = true;
+            s->sample_valid = true;
+            s->stopping = false;
+            s->path_active = false;
+            if (bp.reconnect) {
+                bp.fast_brakes_relinquished = B_FALSE;
+                bp_fast_brake_handoff_reset(&bp.fast_brake_handoff, B_TRUE);
+            }
+            s->speed = s->steer = s->request = 0;
+            towbar_update(bp.cur_pos.pos, bp.cur_pos.hdg, B_FALSE);
+        }
+        if (!slave_mode && !cfg_ignore_park_break)
+            brakes_set(B_TRUE);
+        if (bp.cur_t - bp.step_start_t >= artificial_delay(PB_CONN_LIFT_DELAY)) {
+            bp.step++;
+            bp.step_start_t = bp.cur_t;
+        }
+        return;
+    }
+/* BP_TOWBAR_END */
     if (!slave_mode) {
         double steer = 0;
         dr_setvf(&drs.tire_steer_cmd, &steer, bp.acf.nw_i, 1);
@@ -4332,9 +4647,29 @@ pb_step_lift(void) {
            tug_plat_h(bp_ls.tug);
     if (!slave_mode && !cfg_ignore_park_break) {
         brakes_set(B_TRUE);
+/* BP_TOWBAR_BEGIN */
+        if (!is_towbar()) {
+/* BP_TOWBAR_END */
         dr_setvf(&drs.leg_len, &lift, bp.acf.nw_i, 1);
         nw_support_written(lift, lift_fract, B_FALSE);
+/* BP_TOWBAR_BEGIN */
+        }
+/* BP_TOWBAR_END */
     }
+/* BP_TOWBAR_BEGIN */
+
+    if (is_towbar()) {
+        if (d_t >= artificial_delay(PB_CONN_LIFT_DURATION + STATE_TRANS_DELAY)) {
+            tug_set_cradle_beeper_on(bp_ls.tug, B_FALSE);
+            bp_connected = B_TRUE;
+            msg_play(MSG_CONNECTED);
+            bp.last_voice_t = bp.cur_t;
+            bp.step++;
+            bp.step_start_t = bp.cur_t;
+        }
+        return;
+    }
+/* BP_TOWBAR_END */
 
     /*
      * While lifting, we simulate a ramp-up and ramp-down of the
@@ -4545,6 +4880,22 @@ static void
 pb_step_stopping(void) {
     bool_t done = B_TRUE;
     double factor = motion_factor();
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar() && !slave_mode) {
+        bp_bar_state_t *s = &bp_ls.tug->bar;
+        if (!s->stopping) {
+            s->stopping = true;
+            s->stop_started = bp.cur_t;
+            s->stop_distance = 0;
+        }
+        s->stop_distance += fabs(bp.cur_pos.spd) * bp.d_t;
+        /* Do not force alignment travel indefinitely, or restart when the
+         * pilot has stopped an angled combination. Detach in that pose. */
+        if (motion_pilot_interrupt() || s->stop_distance >= 8 ||
+            bp.cur_t - s->stop_started >= 15)
+            bp.stop_from_pause_hold = B_TRUE;
+    }
+/* BP_TOWBAR_END */
 
     tug_set_TE_override(bp_ls.tug, B_FALSE);
     if (!slave_mode) {
@@ -4587,6 +4938,9 @@ pb_step_stopping(void) {
                 done = B_FALSE;
             } else if (ABS(bp_ls.tug->cur_steer) >
                        TOW_COMPLETE_TUG_STEER_THRESH ||
+/* BP_TOWBAR_BEGIN */
+                       (is_towbar() && fabs(BP_BAR_DEG(bp_ls.tug->bar.b)) > 2) ||
+/* BP_TOWBAR_END */
                        ABS(steer) > TOW_COMPLETE_ACF_STEER_THRESH) {
                 /* Keep pushing until steering is neutralized */
                 stopping_alignment(&corr_pos, 0, factor);
@@ -4698,6 +5052,14 @@ pb_step_lowering(void) {
     /* Slight delay after the parking brake ann was made */
     if (d_t <= artificial_delay(STATE_TRANS_DELAY))
         return;
+/* BP_TOWBAR_BEGIN */
+
+    if (is_towbar()) {
+        if (lift_fract <= 0)
+            pb_enter_ungrabbing(B_TRUE);
+        return;
+    }
+/* BP_TOWBAR_END */
 
     lift_fract = MAX(MIN(lift_fract, 1), 0);
 
@@ -4761,6 +5123,18 @@ pb_step_ungrabbing(void) {
     if (fast_brake_handoff_active() && !fast_brake_handoff_ready())
         return;
 
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar()) {
+        complete = bp.cur_t - bp.step_start_t >=
+            artificial_delay(PB_CRADLE_DELAY + STATE_TRANS_DELAY);
+        if (complete) {
+            bp_ls.tug->bar.attached = false;
+            bp_ls.tug->bar.release_b = bp_ls.tug->bar.b;
+            bp_ls.tug->bar.release_pitch = bp_ls.tug->bar.pitch;
+            tug_set_cradle_beeper_on(bp_ls.tug, B_FALSE);
+        }
+    } else
+/* BP_TOWBAR_END */
     if (bp_ls.tug->info->lift_type == LIFT_GRAB)
         complete = pb_step_ungrabbing_grab();
     else
@@ -4805,6 +5179,15 @@ pb_step_closing_cradle(void) {
 
     tug_set_lift_in_transit(B_TRUE);
     double cradle_fract = handling_fraction(d_t, PB_CRADLE_DELAY);
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar()) {
+        bp_bar_state_t *s = &bp_ls.tug->bar;
+        double remain = 1 - bp_bar_clamp(cradle_fract, 0, 1);
+        s->b = s->release_b * remain;
+        s->pitch = BP_BAR_RAD(bp_ls.tug->info->bar.carry_pitch) +
+            (s->release_pitch - BP_BAR_RAD(bp_ls.tug->info->bar.carry_pitch)) * remain;
+    }
+/* BP_TOWBAR_END */
     tug_set_tire_sense_pos(bp_ls.tug, 1 - cradle_fract);
     tug_set_lift_pos(cradle_fract);
 
@@ -4904,8 +5287,14 @@ recon_handler(XPLMCommandRef cmd, XPLMCommandPhase phase, void *refcon) {
      */
     op_complete = B_FALSE;
     bp.reconnect = B_TRUE;
+/* BP_TOWBAR_BEGIN */
+    if (!is_towbar()) {
+/* BP_TOWBAR_END */
     bp.fast_brakes_relinquished = B_FALSE;
     bp_fast_brake_handoff_reset(&bp.fast_brake_handoff, B_TRUE);
+/* BP_TOWBAR_BEGIN */
+    }
+/* BP_TOWBAR_END */
     bp.step = PB_STEP_GRABBING;
     bp.step_start_t = bp.cur_t;
     bp_reconnect_notify();
@@ -5358,6 +5747,18 @@ pb_step_waiting4ok2disco(void) {
         dir = hdg2dir(bp.cur_pos.hdg);
         p = vect2_add(bp.cur_pos.pos, vect2_scmul(dir,
                                                   -bp.acf.nw_z + bp_ls.tug->info->apch_dist));
+/* BP_TOWBAR_BEGIN */
+        if (is_towbar()) {
+            /* Pull straight away before centering/raising the free bar. */
+            double hdg = bp_ls.tug->pos.hdg;
+            p = vect2_add(bp_ls.tug->pos.pos, vect2_scmul(hdg2dir(hdg), 4));
+            if (!tug_drive2point(bp_ls.tug, p, hdg)) {
+                XPLMSpeakString(_("Towbar tug cannot plan a clear path"));
+                bp_complete();
+                return;
+            }
+        } else
+/* BP_TOWBAR_END */
         (void) tug_drive2point(bp_ls.tug, p, bp.cur_pos.hdg);
 
         bp.step++;
@@ -5404,8 +5805,21 @@ pb_step_starting2clear(void) {
                                              4 * bp_ls.tug->veh.wheelbase));
     back_hdg = normalize_hdg(turn_hdg + (right ? 45 : -45));
 
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar()) {
+        if (!tug_drive2point(bp_ls.tug, turn_p, turn_hdg) ||
+            !tug_drive2point(bp_ls.tug, abeam_p, back_hdg)) {
+            XPLMSpeakString(_("Towbar tug cannot plan a clear path"));
+            bp_complete();
+            return;
+        }
+    } else {
+/* BP_TOWBAR_END */
     VERIFY(tug_drive2point(bp_ls.tug, turn_p, turn_hdg));
     VERIFY(tug_drive2point(bp_ls.tug, abeam_p, back_hdg));
+/* BP_TOWBAR_BEGIN */
+    }
+/* BP_TOWBAR_END */
 
     bp.step++;
     bp.step_start_t = bp.cur_t;
@@ -5522,6 +5936,12 @@ pb_step_clear_signal(void) {
  */
 static void
 tug_pos_update(vect2_t my_pos, double my_hdg, bool_t pos_only) {
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar()) {
+        towbar_update(my_pos, my_hdg, pos_only);
+        return;
+    }
+/* BP_TOWBAR_END */
     double tug_hdg, tug_spd, steer, radius;
     vect2_t dir, tug_pos;
 
@@ -5690,6 +6110,14 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
         motion_fault("Fast pushback stopped: shared cockpit connected");
     }
     double factor = motion_factor();
+/* BP_TOWBAR_BEGIN */
+    if (factor == 1 && is_towbar() && bp_ls.tug->bar.attached &&
+        bp.step >= PB_STEP_STARTING && bp.step <= PB_STEP_STOPPED &&
+        !motion_prepare_frame()) {
+        nw_publish();
+        return (-1);
+    }
+/* BP_TOWBAR_END */
     if (factor > 1) {
         if (!motion_prepare_frame()) {
             nw_publish();
@@ -5733,6 +6161,12 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
     ASSERT(bp_ls.tug != NULL || bp.step <= PB_STEP_TUG_LOAD);
     if (bp_ls.tug != NULL) {
         /* drive slowly while approaching & moving away from acf */
+/* BP_TOWBAR_BEGIN */
+        if (is_towbar() && bp.step >= PB_STEP_GRABBING &&
+            bp.step <= PB_STEP_UNGRABBING) {
+            tug_pos_update(bp.cur_pos.pos, bp.cur_pos.hdg, B_FALSE);
+        } else
+/* BP_TOWBAR_END */
         if (factor > 1)
             tug_run_attached(bp_ls.tug, bp.d_t, factor, motion.previous_tug_speed);
         else
@@ -5750,6 +6184,9 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
         if (list_head(&bp_ls.tug->segs) == NULL &&
             bp.step >= PB_STEP_GRABBING &&
             bp.step <= PB_STEP_UNGRABBING)
+/* BP_TOWBAR_BEGIN */
+            if (!is_towbar())
+/* BP_TOWBAR_END */
             tug_pos_update(bp.cur_pos.pos, bp.cur_pos.hdg, B_FALSE);
 /* BP_TRACE_BEGIN */
         if (bp_trace_enabled()) {
@@ -5804,6 +6241,12 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
             tug_set_lift_pos(0);
             tug_set_lift_in_transit(B_TRUE);
             pb_enter_ungrabbing(B_FALSE);
+/* BP_TOWBAR_BEGIN */
+        } else if (is_towbar() && bp.step == PB_STEP_GRABBING &&
+            !bp_ls.tug->bar.attached) {
+            bp_complete();
+            return (0);
+/* BP_TOWBAR_END */
         } else if (bp.step < PB_STEP_GRABBING) {
             bp_complete();
             return (0);
@@ -5880,6 +6323,10 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
           if (!tug_pending_mode || !tug_auto_start || !tug_starts_next_plane) {
             bp_hint_status_str = _("Push-back tug dispatched");
             pb_step_start();
+/* BP_TOWBAR_BEGIN */
+            if (!bp_started)
+                return (0);
+/* BP_TOWBAR_END */
           }
             break;
         case PB_STEP_DRIVING_UP_CLOSE:
@@ -5895,6 +6342,10 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
             if (acf_doors_closed(B_TRUE)) {
                 disable_replanning();
                 bp_hint_status_str = _("Opening the cradle");
+/* BP_TOWBAR_BEGIN */
+                if (is_towbar())
+                    bp_hint_status_str = _("Preparing the towbar");
+/* BP_TOWBAR_END */
                 double d_t = bp.cur_t - bp.step_start_t;
 
                 tug_set_lift_in_transit(B_TRUE);
@@ -5930,6 +6381,10 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
                 _("Ground crew securing the aircraft") :
                 _("Waiting for the parking brakes set");
             pb_step_waiting_for_pbrake();
+/* BP_TOWBAR_BEGIN */
+            if (!bp_started)
+                return (0);
+/* BP_TOWBAR_END */
             break;
         case PB_STEP_DRIVING_UP_CONNECT:
             bp_hint_status_str = _("Connecting to the aircraft");
@@ -5937,12 +6392,24 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
             break;
         case PB_STEP_GRABBING:
             bp_hint_status_str = _("Grabbing the aircraft");
+/* BP_TOWBAR_BEGIN */
+            if (is_towbar())
+                bp_hint_status_str = _("Connecting the towbar");
+/* BP_TOWBAR_END */
             pb_step_grab();
+/* BP_TOWBAR_BEGIN */
+            if (!bp_started)
+                return (0);
+/* BP_TOWBAR_END */
             break;
         case PB_STEP_LIFTING:
             bp_hint_status_str = bp.awaiting_plan ?
                 _("Tug connected, waiting for pushback plan") :
                 _("Lifting the aircraft");
+/* BP_TOWBAR_BEGIN */
+            if (is_towbar() && !bp.awaiting_plan)
+                bp_hint_status_str = _("Securing the towbar");
+/* BP_TOWBAR_END */
             pb_step_lift();
             break;
         case PB_STEP_CONNECTED:
@@ -6007,15 +6474,27 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
             break;
         case PB_STEP_LOWERING:
             bp_hint_status_str = _("Lowering the nose");
+/* BP_TOWBAR_BEGIN */
+            if (is_towbar())
+                bp_hint_status_str = _("Preparing to disconnect the towbar");
+/* BP_TOWBAR_END */
             pb_step_lowering();
             break;
         case PB_STEP_UNGRABBING:
             bp_hint_status_str = _("Ungrabbing the nose");
+/* BP_TOWBAR_BEGIN */
+            if (is_towbar())
+                bp_hint_status_str = _("Disconnecting the towbar");
+/* BP_TOWBAR_END */
             pb_step_ungrabbing();
             break;
         case PB_STEP_WAITING4OK2DISCO:
             bp_hint_status_str = _("Disconnecting the tug");
             pb_step_waiting4ok2disco();
+/* BP_TOWBAR_BEGIN */
+            if (!bp_started)
+                return (0);
+/* BP_TOWBAR_END */
             break;
         case PB_STEP_MOVING_AWAY:
             bp_hint_status_str = _("Disconnecting the tug away from the aircraft");
@@ -6070,11 +6549,19 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
             break;
         case PB_STEP_CLOSING_CRADLE:
             bp_hint_status_str = _("Closing the cradle");
+/* BP_TOWBAR_BEGIN */
+            if (is_towbar())
+                bp_hint_status_str = _("Stowing the towbar");
+/* BP_TOWBAR_END */
             pb_step_closing_cradle();
             break;
         case PB_STEP_STARTING2CLEAR:
             bp_hint_status_str = _("Moving to the side of the aircraft");
             pb_step_starting2clear();
+/* BP_TOWBAR_BEGIN */
+            if (!bp_started)
+                return (0);
+/* BP_TOWBAR_END */
             break;
         case PB_STEP_MOVING2CLEAR:
             bp_hint_status_str = _("Moving to the side of the aircraft");

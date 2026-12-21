@@ -7,6 +7,7 @@ python3 "$test_dir/run_reload_safety_tests.py"
 python3 "$test_dir/run_runtime_trace_tests.py"
 python3 "$test_dir/run_pushback_speed_tests.py"
 python3 "$test_dir/run_attached_motion_tests.py"
+python3 "$test_dir/run_towbar_tests.py"
 
 for runner in \
     run_airport_cache_manifest_tests.sh \
@@ -39,6 +40,7 @@ python3 "$test_dir/run_nosewheel_status_tests.py"
 
 printf 'Running optional legacy route recall/save regression tests\n'
 python3 "$test_dir/run_classic_route_tests.py"
+python3 "$test_dir/run_route_projection_tests.py"
 
 printf 'Running feature integration and preference migration tests\n'
 python3 "$test_dir/run_feature_integration_tests.py"
