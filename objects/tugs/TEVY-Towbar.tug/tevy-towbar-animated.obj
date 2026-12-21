@@ -113742,7 +113742,7 @@ IDX	103277
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/vehicle_lights
-	LIGHT_CUSTOM	-0.42879999 2.8060999 -1.8 1 0.94 0.83999997 1 0.40000001 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_PARAM	spot_params_bb -0.42879999 2.8060999 -1.8 1 0.94 0.83999997 0.40000001 0 0 0 1
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/vehicle_lights
@@ -113750,7 +113750,7 @@ IDX	103277
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/vehicle_lights
-	LIGHT_CUSTOM	0.42879999 2.8060999 -1.8 1 0.94 0.83999997 1 0.40000001 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_PARAM	spot_params_bb 0.42879999 2.8060999 -1.8 1 0.94 0.83999997 0.40000001 0 0 0 1
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/vehicle_lights
@@ -113758,7 +113758,7 @@ IDX	103277
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/cradle_lights
-	LIGHT_CUSTOM	-0.42879999 2.8060999 0.039999999 1 0.94 0.83999997 1 0.44999999 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_PARAM	spot_params_bb -0.42879999 2.8060999 0.039999999 1 0.94 0.83999997 0.44999999 0 0 0 1
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/cradle_lights
@@ -113766,7 +113766,7 @@ IDX	103277
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/cradle_lights
-	LIGHT_CUSTOM	0.42879999 2.8060999 0.039999999 1 0.94 0.83999997 1 0.44999999 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_PARAM	spot_params_bb 0.42879999 2.8060999 0.039999999 1 0.94 0.83999997 0.44999999 0 0 0 1
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/cradle_lights
@@ -113775,26 +113775,26 @@ IDX	103277
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/hazard_lights
 	ANIM_hide	0	0	bp/anim/beacon_flash
-	LIGHT_CUSTOM	-0.77999997 1.0461 -3.04 1 0.38 0.035 1 0.41999999 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_NAMED	HGV_roto_beacon_fwd -0.77999997 1.0461 -3.04
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/hazard_lights
 	ANIM_hide	0	0	bp/anim/beacon_flash
-	LIGHT_CUSTOM	0.77999997 1.0461 -3.04 1 0.38 0.035 1 0.41999999 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_NAMED	HGV_roto_beacon_fwd 0.77999997 1.0461 -3.04
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/hazard_lights
 	ANIM_hide	0	0	bp/anim/beacon_flash
-	LIGHT_CUSTOM	-0.77999997 1.0461 3.04 1 0.38 0.035 1 0.41999999 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_NAMED	HGV_roto_beacon_aft -0.77999997 1.0461 3.04
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/hazard_lights
 	ANIM_hide	0	0	bp/anim/beacon_flash
-	LIGHT_CUSTOM	0.77999997 1.0461 3.04 1 0.38 0.035 1 0.41999999 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_NAMED	HGV_roto_beacon_aft 0.77999997 1.0461 3.04
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/vehicle_lights
-	LIGHT_CUSTOM	-1.12 1.0461 -3.04 1 0.94 0.83999997 1 0.64999998 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_PARAM	spot_params_bb -1.12 1.0461 -3.04 1 0.94 0.83999997 0.64999998 0 0 0 1
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/vehicle_lights
@@ -113802,7 +113802,7 @@ IDX	103277
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/vehicle_lights
-	LIGHT_CUSTOM	1.12 1.0461 -3.04 1 0.94 0.83999997 1 0.64999998 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_PARAM	spot_params_bb 1.12 1.0461 -3.04 1 0.94 0.83999997 0.64999998 0 0 0 1
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/vehicle_lights
@@ -113810,7 +113810,7 @@ IDX	103277
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/reverse_lights
-	LIGHT_CUSTOM	-1.063 1.0461 3.04 1 0.98000002 0.92000002 1 0.5 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_PARAM	spot_params_bb -1.063 1.0461 3.04 1 0.98000002 0.92000002 0.5 0 0 0 1
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/reverse_lights
@@ -113818,7 +113818,7 @@ IDX	103277
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/reverse_lights
-	LIGHT_CUSTOM	1.063 1.0461 3.04 1 0.98000002 0.92000002 1 0.5 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_PARAM	spot_params_bb 1.063 1.0461 3.04 1 0.98000002 0.92000002 0.5 0 0 0 1
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/reverse_lights
@@ -113827,36 +113827,32 @@ IDX	103277
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/hazard_lights
 	ANIM_hide	0	0	bp/anim/beacon_flash
-	LIGHT_CUSTOM	0.63 2.9611001 -1.5 1 0.38 0.035 1 0.85000002 0.6875 0.8125 0.71875 0.875 NULL
-	ANIM_end
-	ANIM_begin
-	ANIM_hide	0	0	bp/anim/hazard_lights
-	ANIM_hide	0	0	bp/anim/beacon_flash
-	LIGHT_PARAM	full_custom_halo 0.63 2.9611001 -1.5 1 0.38 0.035 1 6 0 0 0 1
+	LIGHT_NAMED	HGV_roto_beacon_fwd 0.63 2.9611001 -1.5
+	LIGHT_NAMED	HGV_roto_beacon_aft 0.63 2.9611001 -1.5
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/vehicle_lights
-	LIGHT_CUSTOM	-1.49 1.1260999 -2.5 1 0.38 0.035 1 0.25 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_PARAM	spot_params_bb -1.49 1.1260999 -2.5 1 0.38 0.035 0.25 0 0 0 1
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/vehicle_lights
-	LIGHT_CUSTOM	-1.49 1.1260999 2.5 1 0.38 0.035 1 0.25 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_PARAM	spot_params_bb -1.49 1.1260999 2.5 1 0.38 0.035 0.25 0 0 0 1
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/vehicle_lights
-	LIGHT_CUSTOM	1.49 1.1260999 -2.5 1 0.38 0.035 1 0.25 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_PARAM	spot_params_bb 1.49 1.1260999 -2.5 1 0.38 0.035 0.25 0 0 0 1
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/vehicle_lights
-	LIGHT_CUSTOM	1.49 1.1260999 2.5 1 0.38 0.035 1 0.25 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_PARAM	spot_params_bb 1.49 1.1260999 2.5 1 0.38 0.035 0.25 0 0 0 1
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/vehicle_lights
-	LIGHT_CUSTOM	-1.177 1.0461 3.04 1 0.025 0.015 1 0.34999999 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_PARAM	spot_params_bb -1.177 1.0461 3.04 1 0.025 0.015 0.34999999 0 0 0 1
 	ANIM_end
 	ANIM_begin
 	ANIM_hide	0	0	bp/anim/vehicle_lights
-	LIGHT_CUSTOM	1.177 1.0461 3.04 1 0.025 0.015 1 0.34999999 0.6875 0.8125 0.71875 0.875 NULL
+	LIGHT_PARAM	spot_params_bb 1.177 1.0461 3.04 1 0.025 0.015 0.34999999 0 0 0 1
 	ANIM_end
 
 # Build with Blender 5.1.2 (build b'ec6e62d40fa9'). Exported with XPlane2Blender 4.4.0-rc.1+121.20250701124556
