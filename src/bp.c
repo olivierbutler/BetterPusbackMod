@@ -83,6 +83,7 @@
 #include "xplane.h"
 /* BP_TOWBAR_BEGIN */
 #include "towbar_route.h"
+#include "towbar_speed.h"
 /* BP_TOWBAR_END */
 
 #define    MIN_XPLANE_VERSION    11550    /* X-Plane 11.55 */
@@ -738,6 +739,9 @@ static struct {
     double progress_t;
     vect2_t progress_pos, progress_dir;
     motion_envelope_watch_t envelope_watch;
+/* BP_TOWBAR_BEGIN */
+    bp_bar_speed_t bar_speed;
+/* BP_TOWBAR_END */
 } motion;
 
 static double
@@ -757,6 +761,9 @@ motion_disarm_watch(void)
     motion.progress_t = NAN;
     memset(&motion.envelope_watch, 0, sizeof(motion.envelope_watch));
     bp.motion_brake_force = NAN;
+/* BP_TOWBAR_BEGIN */
+    motion.bar_speed = (bp_bar_speed_t){0};
+/* BP_TOWBAR_END */
 }
 
 static void
@@ -2190,6 +2197,7 @@ towbar_update(vect2_t pos, double hdg, bool_t pos_only)
     if (!isfinite(pos.x) || !isfinite(pos.y) || !isfinite(hdg))
         return;
     if (!pos_only && !slave_mode) {
+        bp_bar_state_t old = *s;
         s->sample_valid = true;
         vect2_t old_dir = hdg2dir(bp.last_pos.hdg);
         vect2_t new_dir = hdg2dir(hdg);
@@ -2215,6 +2223,21 @@ towbar_update(vect2_t pos, double hdg, bool_t pos_only)
             s->speed = 0;
             s->steer = 0;
         }
+        motion.bar_speed.observed = false;
+        if (motion_factor() > 1 &&
+            (bp.step == PB_STEP_PUSHING || bp.step == PB_STEP_STOPPING) &&
+            s->sample_valid && !motion.reanchor && !motion.fault) {
+            bp_bar_speed_pose_t acf_old = {bp.last_pos.pos.x,
+                bp.last_pos.pos.y, BP_BAR_RAD(bp.last_pos.hdg)};
+            bp_bar_speed_pose_t acf_now = {pos.x, pos.y, BP_BAR_RAD(hdg)};
+            double span = bp_bar_span(&tug->info->bar, s->pitch);
+            double d = tug->info->rear_z - tug->info->bar.hitch_z;
+            bp_bar_speed_observe(&motion.bar_speed, acf_old, acf_now,
+                bp_bar_rear_pose(acf_old, old.a, old.b, -bp.acf.nw_z,
+                    span, d),
+                bp_bar_rear_pose(acf_now, s->a, s->b, -bp.acf.nw_z,
+                    span, d));
+        }
         double steer = BP_BAR_DEG(s->a);
         dr_setvf(&drs.tire_steer_cmd, &steer, bp.acf.nw_i, 1);
         tug->cur_steer = BP_BAR_DEG(s->steer);
@@ -2223,6 +2246,27 @@ towbar_update(vect2_t pos, double hdg, bool_t pos_only)
         normalize_hdg(hdg + BP_BAR_DEG(s->a + s->b)), s->speed);
     if (!pos_only && motion_factor() > 1)
         motion.previous_tug_speed = s->speed;
+}
+
+static double
+towbar_limit_speed(double speed, double factor)
+{
+    if (factor <= 1 || !is_towbar() || !bp_ls.tug->bar.attached ||
+        speed == 0 || (bp.step != PB_STEP_PUSHING && bp.step != PB_STEP_STOPPING))
+        return speed;
+    const tug_t *tug = bp_ls.tug;
+    double rated = speed < 0 ? tug->info->max_tow_rev_speed :
+        tug->info->max_tow_fwd_speed;
+    double angular = factor * fabs(ang_vel_speed_limit(&bp.veh,
+        BP_BAR_DEG(tug->bar.a), copysign(rated, speed)));
+    double limited = bp_bar_speed_limit(&motion.bar_speed,
+        speed, factor * rated, angular,
+        bp.veh.max_accel * factor * factor, bp.d_t);
+    if (fabs(limited) < fabs(speed) &&
+        copysign(1, speed) * bp.cur_pos.spd > fabs(limited) &&
+        copysign(1, speed) * bp.motion_integral > 0)
+        bp.motion_integral = 0;
+    return limited;
 }
 /* BP_TOWBAR_END */
 
@@ -2582,6 +2626,9 @@ push_at_speed(double targ_speed, double max_accel, bool_t allow_snd_ctl,
      * frame as the movement envelope. The applied force still follows the tug.
      */
     if (factor != 1) {
+/* BP_TOWBAR_BEGIN */
+        targ_speed = towbar_limit_speed(targ_speed, factor);
+/* BP_TOWBAR_END */
         if (!push_at_speed_fast(raw_targ_speed, targ_speed, max_accel,
             decelerating, allow_snd_ctl, factor, steer, &force))
             return;

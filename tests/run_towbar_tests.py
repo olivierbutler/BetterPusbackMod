@@ -6,15 +6,20 @@ import subprocess
 import tempfile
 
 from towbar_source import without_towbar
+from trace_source import without_trace
 import run_pushback_speed_tests as fixture
 
 repo = Path(__file__).resolve().parents[1]
-base = "3751fdf67119e72039c1dbff7e8511edaf43bae4"
+# Keep the integrated upstream projection, tracing and brake paths frozen.
+base = "b107c3cfcc9a55fdb80e71dd40b97222a0412a0d"
 for path in ("src/bp.c", "src/bp_cam.c", "src/tug.c", "src/tug.h", "src/cfg.cpp", "src/cfg.h",
              "src/fast_brake_handoff.h", "src/driving.c", "src/xplane.c"):
     original = subprocess.check_output(["git", "show", f"{base}:{path}"],
                                        cwd=repo, text=True)
-    assert without_towbar((repo / path).read_text()) == original, path
+    current = (repo / path).read_text()
+    assert without_towbar(current) == without_towbar(original), path
+    if path != "src/bp.c":
+        assert current == original, path
 
 for path in ("src/cfg.cpp", "src/cfg.h", "src/tug.c", "data/po/strings.pot"):
     text = (repo / path).read_text()
@@ -42,8 +47,33 @@ with tempfile.TemporaryDirectory(prefix="bpb-towbar-") as temp:
     subprocess.run([*common, str(repo / "tests/towbar_kinematics_test.c"),
                     "-lm", "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+    exe = tmp / "towbar_speed"
+    subprocess.run([*common, str(repo / "tests/towbar_speed_test.c"),
+                    "-lm", "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
     fixture.prepare(tmp)
+    # The route plant does not own the observation-only runtime trace sink.
+    route_fixture = tmp / "speed_driving.inc"
+    route_fixture.write_text(without_trace(route_fixture.read_text()))
     lib = repo.parent / "libacfutils"
+    controller = (repo / "src/bp.c").read_text()
+    driving = (repo / "src/driving.c").read_text()
+    (tmp / "towbar_speed_integration.inc").write_text(
+        fixture.struct(controller, "motion") + "\n" +
+        fixture.definitions(driving, ("ang_vel_speed_limit",)) + "\n" +
+        fixture.definitions(controller, ("motion_disarm_watch", "motion_reset",
+            "motion_discontinuity", "is_towbar", "towbar_limit_speed")))
+    force_owner = fixture.function(controller, "push_at_speed")
+    assert force_owner.index("targ_speed = towbar_limit_speed") < force_owner.index("if (!push_at_speed_fast")
+    assert "push_at_speed(speed, bp.veh.max_accel" in fixture.function(controller, "stopping_alignment")
+    assert "motion_disarm_watch()" in fixture.function(controller, "pb_step_pushing")
+    exe = tmp / "towbar_speed_integration"
+    subprocess.run([*common, "-DDEBUG", "-D_GNU_SOURCE", "-DAPL=0", "-DIBM=0", "-DLIN=1",
+        "-DXPLM200=1", "-DXPLM300=1", "-DXPLM400=1",
+        f"-I{lib / 'src'}", f"-I{lib / 'SDK/CHeaders/XPLM'}",
+        str(repo / "tests/towbar_speed_integration_test.c"),
+        "-lm", "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
     source = (repo / "src/tug.c").read_text()
     types = (repo / "src/tug.h").read_text()
     start = types.index("typedef enum {\n    /* grab the nose wheel")

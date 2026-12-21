@@ -36,6 +36,15 @@ aircraft tow-fitting collision check is implied.
   inverse kinematics. Forward travel previews the route projected to the
   tractor rear axle. The inverse solver enforces both joints and tractor
   steering bounds using measured nose-pin motion.
+- At 1.5x and 2x, automatic route following also limits the aircraft speed
+  using the attained nosewheel angle and the configured tractor towing
+  speed. The tractor/aircraft travel ratio uses the same flight-loop pose
+  interval at the two axles, not two differently timed speed samples.
+  The cap tightens immediately and releases at the existing acceleration
+  rate, including sub-millimetre crawl samples accumulated across frames.
+  Automatic stopping alignment uses the same cap when requesting movement;
+  its stop criteria, the 1x controller, manual operation and the articulation
+  fault limits are unchanged.
 - The upstream parking-brake detectors, Fast handoff controller and standard
   tug brake paths are unchanged. The new towbar type uses those gates; its
   reattachment must successfully close both pins before restarting its handoff.
@@ -46,7 +55,11 @@ aircraft tow-fitting collision check is implied.
 24 automatic and 15 explicit model selection cases with the production selector,
 360 individual articulation cases plus transition cases and 96 integrated
 route-guidance cases on an ideal bicycle aircraft plant at 1x, 1.5x and 2x,
-including direction changes. The brake, preference and nosewheel test fixtures
+including direction changes. An additional 64 trace-shaped dynamic first-arc
+cases cover 21.81 m and 29.11 m radii, 1.5x and 2x, mirrored turns, initial
+offsets and irregular sample intervals; the uncapped comparison has 14
+failures in the model. A relative-pose replay checks the cap across the
+cadence discontinuity. The brake, preference and nosewheel test fixtures
 also cover the new type, including failed reconnect without extra brake-release
 or leg writes and guarded preference persistence.
 
