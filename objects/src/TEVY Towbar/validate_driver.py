@@ -6,7 +6,9 @@ import math
 
 import numpy as np
 
-from integrate_driver import Obj, GLASS_UV, DONOR_CROP, DONOR_DEST, PAD, CAM_POS
+from integrate_driver import (Obj, GLASS_UV, DONOR_CROP, DONOR_DEST, PAD,
+                              CAM_POS, BODY_COUNT, STEERING_WHEEL,
+                              STEERING_COLUMN, welded_islands)
 
 
 def transform_translation(xyz):
@@ -112,8 +114,9 @@ def validate(base_path, out, donor_dir):
     assert np.all((0 <= model.vertices[:, 6:]) & (model.vertices[:, 6:] <= 1))
     end = len(base.vertices)
     same = np.all(model.vertices[:end] == base.vertices, axis=1)
-    # Only the existing seat vertices move. No UVs or other geometry change.
-    assert (~same).sum() == 2880
+    # Only existing seat and steering-control vertices move. No UVs or other
+    # geometry change.
+    assert (~same).sum() == 2880 + 3 * (STEERING_WHEEL[1] + STEERING_COLUMN[1])
     assert np.array_equal(model.vertices[:end, 6:], base.vertices[:, 6:])
     assert np.all(base.vertices[~same, 1] > 1.52)
     glass = np.all(np.isclose(model.vertices[:, 6:], GLASS_UV, rtol=0, atol=1e-8), axis=1)
@@ -122,6 +125,22 @@ def validate(base_path, out, donor_dir):
     donor_start = model.lines.index("# AST-3F driver, seated in the TEVY swivel seat")
     assert original_anims == [line.split() for line in model.lines[:donor_start]
                               if line.strip().startswith(("ANIM_", "LIGHT_"))]
+    islands = welded_islands(base.vertices[base.indices[:BODY_COUNT], :3].reshape(-1, 3, 3))
+    def island_indices(island):
+        first, count = island
+        assert len(islands[first]) == count
+        return (np.array(islands[first])[:, None] * 3 + np.arange(3)).ravel()
+
+    wheel = island_indices(STEERING_WHEEL)
+    column = island_indices(STEERING_COLUMN)
+    arm_start, arm_count = map(int, model.lines[model.lines.index("# Driver arms", donor_start) + 1].split()[1:])
+    arms = model.vertices[arm_start:arm_start + arm_count, :3]
+    hands = arms[arms[:, 2] < -.46]
+    for sign in (-1, 1):
+        hand = hands[hands[:, 0] * sign > 0]
+        distances = np.linalg.norm(hand[:, None, :] - model.vertices[wheel, :3][None, :, :], axis=2)
+        assert distances.min() < .01, (sign, distances.min())
+        assert np.quantile(distances.min(1), .25) < .02
     # Both daylight and darkness, both clear-signal directions, and full
     # rotation of the seated driver. Every triangle is owned exactly once.
     for angle in np.linspace(0, 1, 17):
@@ -130,6 +149,19 @@ def validate(base_path, out, donor_dir):
                 draws, _ = model.draws({"bp/anim/driver_orientation": angle,
                                        "bp/anim/clear_signal": clear,
                                        "sim/graphics/scenery/sun_pitch_degrees": sun})
+                steering = np.r_[wheel, column]
+                arm_draw = next(d for d in draws if d[0] == arm_start)
+                steering_world = []
+                for draw in draws:
+                    s, n, transform, hidden = draw
+                    selected = steering[(steering >= s) & (steering < s + n)]
+                    if len(selected):
+                        assert not hidden and np.array_equal(transform, arm_draw[2])
+                        steering_world.extend(model.world(draw)[selected - s, :3])
+                steering_world = np.asarray(steering_world)
+                assert len(steering_world) == len(steering)
+                assert np.all(steering_world.min(0) >= (-.74, 1.49, -1.7))
+                assert np.all(steering_world.max(0) <= (.74, 2.73, -.015))
                 assert sum(n for s, n, _, hidden in draws if s >= end and not hidden) == (
                     2316 if clear == 0 else (2778 if sun < 5 else 2712))
                 glass_draws = [d for d in draws if glass[model.indices[d[0]:d[0] + d[1]]].any()]
