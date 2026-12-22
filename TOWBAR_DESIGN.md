@@ -23,9 +23,10 @@ aircraft tow-fitting collision check is implied.
 
 - `lift_type towbar` models participate in the ordinary tug selection using
   the aircraft, airport and model compatibility filters, plus the towbar
-  pitch and articulation limits. The generic Tug model preference can request
-  any installed model by name. Automatic is the default. Shared cockpit and
-  Emergency Tow use Automatic and exclude towbar models.
+  pitch and articulation limits. The aircraft-specific Tug model preference
+  can request any installed model by name. Automatic is the default for
+  each ACF filename, and the previous global selection is not inherited.
+  Shared cockpit and Emergency Tow use Automatic and exclude towbar models.
 - The tractor follows the two pin closures in the existing flight loop.
   The aircraft remains on its own nose gear without taking custody of its
   rotation animation or writing its leg extension.

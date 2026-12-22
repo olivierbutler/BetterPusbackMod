@@ -353,7 +353,9 @@ private:
   int pushback_speed_selection;
 /* BP_TUG_SELECTION_BEGIN */
   std::string tug_model;
+  std::string tug_model_key;
   std::vector<std::string> tug_models;
+  void RefreshTugModel(void);
 /* BP_TUG_SELECTION_END */
   bool_t per_aircraft_is_global;
   bool_t xp11_only;
@@ -411,6 +413,36 @@ void SettingsWindow::initPerAircraftSettings(void) {
   magic_squares_height = MAX(20, MIN(80, magic_squares_height));
 }
 /* BP_TUG_SELECTION_BEGIN */
+void key_sanity(char *key);
+
+static std::string current_tug_model_key(void) {
+  char aircraft[512] = {}, path[512] = {};
+  XPLMGetNthAircraftModel(0, aircraft, path);
+  if (aircraft[0] == '\0')
+    return {};
+  std::string key = std::string("tug_model_") + aircraft;
+  key_sanity(&key[0]);
+  return key;
+}
+
+static const char *tug_model_for_key(const std::string &key) {
+  const char *model = NULL;
+  // Unlike other per-aircraft settings, never inherit an old global tug.
+  if (bp_conf != NULL && !key.empty() &&
+      conf_get_str(bp_conf, key.c_str(), &model) && model != NULL && *model != '\0')
+    return model;
+  return NULL;
+}
+
+void SettingsWindow::RefreshTugModel(void) {
+  const std::string key = current_tug_model_key();
+  if (key != tug_model_key) {
+    tug_model_key = key;
+    const char *model = tug_model_for_key(key);
+    tug_model = model != NULL ? model : "";
+  }
+}
+
 static std::vector<std::string> installed_tug_models(void) {
   std::vector<std::string> tug_models;
   char *tugdir = mkpathname(bp_xpdir, bp_plugindir, "objects", "tugs", NULL);
@@ -436,8 +468,7 @@ static std::vector<std::string> installed_tug_models(void) {
 /* BP_TUG_SELECTION_END */
 void SettingsWindow::LoadConfig(void) {
 /* BP_TUG_SELECTION_BEGIN */
-  const char *selected_tug = bp_selected_tug_model();
-  tug_model = selected_tug != NULL ? selected_tug : "";
+  RefreshTugModel();
   tug_models = installed_tug_models();
 /* BP_TUG_SELECTION_END */
 
@@ -946,6 +977,34 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         ImGui::Text(" ");
 
+/* BP_TUG_SELECTION_BEGIN */
+        RefreshTugModel();
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::Text("%s", _("Tug model"));
+        Tooltip(_("Automatic selects any compatible tug. A specific model must "
+                  "be compatible with the aircraft and airport. Emergency Tow "
+                  "and shared cockpit always use automatic selection."));
+        ImGui::TableNextColumn();
+        ImGui::SetNextItemWidth(combowithWidth);
+        ImGui::BeginDisabled(tug_model_key.empty());
+        if (ImGui::BeginCombo("##tug_model", tug_model.empty() ?
+                              _("Automatic") : tug_model.c_str())) {
+          if (ImGui::Selectable(_("Automatic"), tug_model.empty()))
+            tug_model.clear();
+          if (tug_model.empty())
+            ImGui::SetItemDefaultFocus();
+          for (const auto &model : tug_models) {
+            const bool selected = (model == tug_model);
+            if (ImGui::Selectable(model.c_str(), selected))
+              tug_model = model;
+            if (selected)
+              ImGui::SetItemDefaultFocus();
+          }
+          ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+/* BP_TUG_SELECTION_END */
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::Text("%s", _("Auto disconnect when done"));
@@ -1124,31 +1183,6 @@ void SettingsWindow::buildInterface() {
         const char *speed_choices[] = {_("Normal (1x)"), _("1.5x"), _("2x")};
         (void)ImGui::Combo("##pushback_time_factor", &pushback_speed_selection,
                            speed_choices, 3);
-/* BP_TUG_SELECTION_BEGIN */
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::Text("%s", _("Tug model"));
-        Tooltip(_("Automatic selects any compatible tug. A specific model must "
-                  "be compatible with the aircraft and airport. Emergency Tow "
-                  "and shared cockpit always use automatic selection."));
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
-        if (ImGui::BeginCombo("##tug_model", tug_model.empty() ?
-                              _("Automatic") : tug_model.c_str())) {
-          if (ImGui::Selectable(_("Automatic"), tug_model.empty()))
-            tug_model.clear();
-          if (tug_model.empty())
-            ImGui::SetItemDefaultFocus();
-          for (const auto &model : tug_models) {
-            const bool selected = (model == tug_model);
-            if (ImGui::Selectable(model.c_str(), selected))
-              tug_model = model;
-            if (selected)
-              ImGui::SetItemDefaultFocus();
-          }
-          ImGui::EndCombo();
-        }
-/* BP_TUG_SELECTION_END */
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
@@ -1338,7 +1372,10 @@ void SettingsWindow::SaveConfig(void) {
   conf_set_d(bp_conf, "pushback_time_factor",
              bp_pushback_speed_choice(pushback_speed_selection));
 /* BP_TUG_SELECTION_BEGIN */
-  conf_set_str(bp_conf, "tug_model", tug_model.empty() ? NULL : tug_model.c_str());
+  // Do not save an edit made for an aircraft that is no longer loaded.
+  if (!tug_model_key.empty() && tug_model_key == current_tug_model_key())
+    conf_set_str(bp_conf, tug_model_key.c_str(),
+        tug_model.empty() ? NULL : tug_model.c_str());
 /* BP_TUG_SELECTION_END */
   (void)bp_conf_save();
   set_pref_widget_status(B_FALSE);
@@ -1445,11 +1482,7 @@ double bp_pushback_speed_factor(void) {
 /* BP_TUG_SELECTION_BEGIN */
 
 const char *bp_selected_tug_model(void) {
-  const char *model = NULL;
-  if (bp_conf != NULL && conf_get_str(bp_conf, "tug_model", &model) &&
-      model != NULL && *model != '\0')
-    return model;
-  return NULL;
+  return bp_conf != NULL ? tug_model_for_key(current_tug_model_key()) : NULL;
 }
 /* BP_TUG_SELECTION_END */
 

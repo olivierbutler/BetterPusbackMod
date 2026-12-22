@@ -18,7 +18,9 @@ for path in ("src/bp.c", "src/bp_cam.c", "src/tug.c", "src/tug.h", "src/cfg.cpp"
                                        cwd=repo, text=True)
     current = (repo / path).read_text()
     assert without_towbar(current) == without_towbar(original), path
-    if path != "src/bp.c":
+    # cfg.cpp's marked tug-selection blocks are covered by the preferences
+    # tests; its unmarked contents must still match the frozen source above.
+    if path not in ("src/bp.c", "src/cfg.cpp"):
         assert current == original, path
 
 for path in ("src/cfg.cpp", "src/cfg.h", "src/tug.c", "data/po/strings.pot"):
