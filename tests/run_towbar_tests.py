@@ -7,6 +7,7 @@ import tempfile
 
 from towbar_source import without_towbar
 from trace_source import without_trace
+from airport_cache_source import without_airport_cache
 import run_pushback_speed_tests as fixture
 
 repo = Path(__file__).resolve().parents[1]
@@ -16,7 +17,7 @@ for path in ("src/bp.c", "src/bp_cam.c", "src/tug.c", "src/tug.h", "src/cfg.cpp"
              "src/fast_brake_handoff.h", "src/driving.c", "src/xplane.c"):
     original = subprocess.check_output(["git", "show", f"{base}:{path}"],
                                        cwd=repo, text=True)
-    current = (repo / path).read_text()
+    current = without_airport_cache(repo, path, (repo / path).read_text())
     assert without_towbar(current) == without_towbar(original), path
     if path != "src/bp.c":
         assert current == original, path

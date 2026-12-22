@@ -2592,8 +2592,8 @@ bp_cam_start(void)
     return (B_TRUE);
 }
 
-bool_t
-bp_cam_stop(void)
+static bool_t
+bp_cam_close(bool_t accept)
 {
     XPLMCommandRef cockpit_view_cmd;
 
@@ -2616,7 +2616,7 @@ bp_cam_stop(void)
         "cursor reuse %llu",
         (unsigned long long)planner_cursor_solve_count,
         (unsigned long long)planner_cursor_reuse_count);*/
-    if (!slave_mode && list_head(&bp.segs) != NULL) {
+    if (accept && !slave_mode && list_head(&bp.segs) != NULL) {
         if (!emergency_tow_allows_persistent_routes()) {
             logMsg(BP_INFO_LOG "Emergency Tow route accepted for this "
                 "session only; hard persistence guard skipped every gate "
@@ -2705,9 +2705,21 @@ bp_cam_stop(void)
     clear_bottom_msg();
 
     if (!slave_mode)
-        plan_complete = (list_head(&bp.segs) != NULL); /* BP_DATAREF plan_complete */
+        plan_complete = (accept && list_head(&bp.segs) != NULL); /* BP_DATAREF plan_complete */
 
     return (B_TRUE);
+}
+
+bool_t
+bp_cam_stop(void)
+{
+    return bp_cam_close(B_TRUE);
+}
+
+void
+bp_cam_cancel_for_disable(void)
+{
+    (void)bp_cam_close(B_FALSE);
 }
 
 bool_t

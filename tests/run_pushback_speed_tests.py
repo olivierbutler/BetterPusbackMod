@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from towbar_source import without_towbar
+from airport_cache_source import without_airport_cache
 
 repo = Path(__file__).resolve().parents[1]
 lib = repo.parent / "libacfutils"
@@ -83,7 +84,9 @@ def constants(src, names):
 
 
 def protection():
-    now, base = source("bp.c"), source("bp.c", controller_ref)
+    now = without_towbar(without_airport_cache(repo, "src/bp.c",
+                          (repo / "src/bp.c").read_text()))
+    base = source("bp.c", controller_ref)
     changed = set("""bp_gather bp_start bp_run bp_fini bp_stop bp_complete
         bp_state_init recon_handler bp_run_push bp_request_pause bp_request_resume
         pb_step_pushing pb_step_stopping turn_nosewheel push_at_speed
@@ -94,7 +97,9 @@ def protection():
         if name not in changed:
             assert function(now, name) == function(base, name), name
     for path in ("fast_brake_handoff.h", "bp_cam.c"):
-        assert source(path) == source(path, controller_ref), path
+        current = without_towbar(without_airport_cache(repo, f"src/{path}",
+                                  (repo / "src" / path).read_text()))
+        assert current == source(path, controller_ref), path
     corrected = steering_reference_bp(base)
     for name in ("nearing_end", "tug_speed"):
         assert function(now, name) == function(corrected, name), name

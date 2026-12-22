@@ -1140,7 +1140,7 @@ tug_glob_init(void) {
 
     tug_reload_cmd = XPLMCreateCommand("BetterPushback/reload_tug",
                                        "Reload tug model");
-    XPLMRegisterCommandHandler(tug_reload_cmd, reload_tug_handler, 0, NULL);
+    bp_cache_register_command(tug_reload_cmd, reload_tug_handler, 0);
 
     inited = B_TRUE;
 
@@ -1161,8 +1161,7 @@ tug_glob_fini(void) {
         dr_delete(&anim[a].dr);
 
     if (tug_reload_cmd != NULL) {
-        XPLMUnregisterCommandHandler(tug_reload_cmd,
-                                     reload_tug_handler, 0, NULL);
+        bp_cache_unregister_command(tug_reload_cmd, reload_tug_handler, 0);
         tug_reload_cmd = NULL;
     }
 

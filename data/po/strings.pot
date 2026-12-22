@@ -1642,3 +1642,31 @@ msgid   "Speeds up automatic pushback and towing, including turns, "
         "manual towing, ground handling or parking-brake checks. Saved "
         "changes apply to the next operation."
 msgstr  ""
+
+#: src/xplane.c
+msgid   "BetterPushback reload failed. Check Log.txt and re-enable the plugin."
+msgstr  ""
+
+#: src/xplane.c
+msgid   "Rebuild airport cache"
+msgstr  ""
+
+#: src/xplane.c
+msgid   "Checking airport cache"
+msgstr  ""
+
+#: src/xplane.c
+msgid   "Airport cache startup failed; reload to retry"
+msgstr  ""
+
+#: src/xplane.c
+msgid   "Airport cache activation failed; reload to retry"
+msgstr  ""
+
+#: src/xplane.c
+msgid   "Airport cache busy; retrying"
+msgstr  ""
+
+#: src/xplane.c
+msgid   "Airport cache ready"
+msgstr  ""
