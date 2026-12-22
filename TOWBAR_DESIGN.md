@@ -32,6 +32,13 @@ aircraft tow-fitting collision check is implied.
 - The model reuses wheel, Ackermann steering, lighting and engine animation
   interfaces. Two appended instance channels, `bp/anim/towbar_yaw_deg` and
   `bp/anim/towbar_pitch_deg`, drive the new bar animation.
+- The seated driver, left/right clearance poses and their pin, flag and
+  illuminated night baton reuse the original AST-3F artwork and the existing
+  `bp/anim/driver_orientation` and `bp/anim/clear_signal` channels. The TEVY
+  seat swivels with the seated driver; its cabin glazing is translucent.
+  The cab camera is positioned inside the cabin beside the exterior HVAC
+  unit. See `objects/src/TEVY Towbar/README.md` for the asset generation
+  and offline verification procedure. No controller changes are needed.
 - Reverse travel follows the existing aircraft route guidance via bounded
   inverse kinematics. Forward travel previews the route projected to the
   tractor rear axle. The inverse solver enforces both joints and tractor
