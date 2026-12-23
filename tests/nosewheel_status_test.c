@@ -7,6 +7,7 @@
 #include <string.h>
 #include "handling_timing.h"
 #include "pushback_step.h"
+#include "towbar_kinematics.h"
 
 typedef bool bool_t;
 typedef int XPLMCommandRef;
@@ -60,6 +61,7 @@ typedef struct {
     struct { vect2_t pos; double hdg, spd; } pos;
     struct { double max_fwd_spd; } veh_slow;
     double tirrad;
+    bp_bar_state_t bar;
 } test_tug_t;
 static test_tug_info_t info;
 static test_tug_t tug;

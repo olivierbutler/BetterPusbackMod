@@ -19,6 +19,7 @@ typedef struct {
 
 typedef struct {
     bool attached, stopping, path_active, sample_valid;
+    bool manual;
     double a, b, request, pitch, steer, speed;
     double stop_started, stop_distance, approach_pitch, approach_distance;
     double release_b, release_pitch;
@@ -78,6 +79,15 @@ bp_bar_rate_for_curvature(double beta, double span, double d, double k)
         (span * (cos(beta) + d * k * sin(beta)));
 }
 
+static inline bool
+bp_bar_manual_curvature_valid(double beta, double span, double d, double k)
+{
+    double numerator = sin(beta) - d * k * cos(beta);
+    double denominator = span * (cos(beta) + d * k * sin(beta));
+    return isfinite(numerator) && isfinite(denominator) && denominator != 0 &&
+        isfinite(numerator / denominator);
+}
+
 /* Check the full planner steering envelope before selecting the model.
  * Leave articulation and tractor-steering margin for transitions. */
 static inline bool
@@ -95,10 +105,61 @@ bp_bar_compatible(double span, double d, double wa, double wt,
         fabs(atan(wt * f / (cos(beta) + span * f * sin(beta)))) < steer * 0.8;
 }
 
+/* Signed spatial pole placement for manual motion in either direction. */
 static inline bool
-bp_bar_advance(bp_bar_state_t *state, double span, double d, double wa,
+bp_bar_manual_rate(double a, double b, double request, double span,
+    double d, double wa, double wt, double max_steer, double max_yaw,
+    double v, double *rate)
+{
+    double f = sin(request) / wa, c = span * f, e = d * f;
+    double hyp = hypot(1, c);
+    if (!isfinite(c) || !isfinite(e) || !isfinite(hyp) || fabs(e) >= hyp)
+        return false;
+    double beta = atan(c) + asin(e / hyp);
+    double steady_denom = cos(beta) + c * sin(beta);
+    double steady_ratio = wt * f / steady_denom;
+    if (!isfinite(beta) || fabs(beta) >= 0.8 * max_yaw ||
+        !isfinite(steady_denom) || steady_denom <= 0 ||
+        !isfinite(steady_ratio) || fabs(atan(steady_ratio)) >= 0.8 * max_steer)
+        return false;
+    double sigma = copysign(1, v);
+    double A = sigma * cos(request) / wa;
+    double Q = sigma * steady_denom / d;
+    double C = 1 + span * cos(beta) / d;
+    double T = -0.75 + A - Q;
+    double denom = C * (A + Q);
+    if (!isfinite(A) || !isfinite(Q) || !isfinite(C) || !isfinite(T) ||
+        !isfinite(denom) || fabs(denom) < 1e-12)
+        return false;
+    double kb = (0.125 - Q * (T - A)) / denom;
+    double ka = T + C * kb;
+    *rate = fabs(v) * (sigma * f + ka * (a - request) + kb * (b - beta));
+    return isfinite(kb) && isfinite(ka) && isfinite(*rate);
+}
+
+/* Prefer the soft articulation envelope without relaxing the hard interval. */
+static inline bool
+bp_bar_manual_project(double rate, double lo, double hi, double b,
+    double max_yaw, double v, double C, double drift, double *w)
+{
+    double B = 0.8 * max_yaw, lambda = 0.65 * fabs(v);
+    double wlo = (drift - lambda * (B - b)) / C;
+    double whi = (drift + lambda * (B + b)) / C;
+    if (!isfinite(wlo) || !isfinite(whi) || wlo > whi)
+        return false;
+    if (whi < lo)
+        *w = lo;
+    else if (wlo > hi)
+        *w = hi;
+    else
+        *w = bp_bar_clamp(rate, fmax(lo, wlo), fmin(hi, whi));
+    return true;
+}
+
+static inline bool
+bp_bar_advance_mode(bp_bar_state_t *state, double span, double d, double wa,
     double wt, double max_nose, double max_steer, double max_yaw,
-    double v, double lateral, double aircraft_delta, double dt)
+    double v, double lateral, double aircraft_delta, double dt, bool manual)
 {
     bp_bar_state_t s = *state;
     if (!isfinite(s.a) || !isfinite(s.b) || !isfinite(s.request) ||
@@ -115,6 +176,8 @@ bp_bar_advance(bp_bar_state_t *state, double span, double d, double wa,
 
     const double request = bp_bar_clamp(s.request, -max_nose, max_nose);
     const double yaw_rate = aircraft_delta / dt;
+    if (manual && !isfinite(yaw_rate))
+        return false;
     /* No division by speed at a stationary pilot hold. */
     if (fabs(v) < 0.005) {
         if (fabs(lateral) > 0.05)
@@ -130,12 +193,19 @@ bp_bar_advance(bp_bar_state_t *state, double span, double d, double wa,
     const int steps = (int)ceil(fmax(dt / 0.02, fabs(v) * dt / 0.04));
     const double h = dt / steps, sigma = copysign(1, v);
     const double k = tan(max_steer) / wt;
+    if (manual && (!isfinite(k) || !isfinite(h) || h <= 0))
+        return false;
     for (int i = 0; i < steps; i++) {
         double rate;
         if (fabs(s.b) >= max_yaw || fabs(s.a) > max_nose + 1e-8 ||
             cos(s.b) <= fabs(d * k * sin(s.b)))
             return false;
-        if (v < 0) {
+        if (manual) {
+            double r = bp_bar_clamp(request, -0.9 * max_nose, 0.9 * max_nose);
+            if (!bp_bar_manual_rate(s.a, s.b, r, span, d, wa, wt,
+                max_steer, max_yaw, v, &rate))
+                return false;
+        } else if (v < 0) {
             /* Hitch-leading travel: the tractor articulation is stable
              * when the bar is commanded to track the nose steering. */
             rate = yaw_rate + fabs(v) * 0.65 * (request - s.a);
@@ -163,8 +233,16 @@ bp_bar_advance(bp_bar_state_t *state, double span, double d, double wa,
                 kb * (s.b - beta));
         }
 
+        if (manual && (!bp_bar_manual_curvature_valid(s.b, span, d, k) ||
+            !bp_bar_manual_curvature_valid(s.b, span, d, -k)))
+            return false;
         double f1 = bp_bar_rate_for_curvature(s.b, span, d, k);
         double f2 = bp_bar_rate_for_curvature(s.b, span, d, -k);
+        if (manual && (!isfinite(v * f1 - lateral / span) ||
+            !isfinite(v * f2 - lateral / span) ||
+            !isfinite(yaw_rate + (-max_nose - s.a) / h) ||
+            !isfinite(yaw_rate + (max_nose - s.a) / h)))
+            return false;
         double lo = fmin(v * f1, v * f2) - lateral / span;
         double hi = fmax(v * f1, v * f2) - lateral / span;
         /* Bound the next nose angle and articulation, in the same rate
@@ -173,11 +251,18 @@ bp_bar_advance(bp_bar_state_t *state, double span, double d, double wa,
         hi = fmin(hi, yaw_rate + (max_nose - s.a) / h);
         double C = 1 + span * cos(s.b) / d;
         double drift = (v * sin(s.b) - lateral * cos(s.b)) / d;
+        if (manual && (!isfinite(C) || C <= 0 || !isfinite(drift) ||
+            !isfinite((drift - (max_yaw - s.b) / h) / C) ||
+            !isfinite((drift - (-max_yaw - s.b) / h) / C)))
+            return false;
         lo = fmax(lo, (drift - (max_yaw - s.b) / h) / C);
         hi = fmin(hi, (drift - (-max_yaw - s.b) / h) / C);
         if (!isfinite(lo) || !isfinite(hi) || lo > hi)
             return false;
         double w = bp_bar_clamp(rate, lo, hi);
+        if (manual && !bp_bar_manual_project(rate, lo, hi, s.b,
+            max_yaw, v, C, drift, &w))
+            return false;
         double hitch_lateral = lateral + span * w;
         double omega = (v * sin(s.b) - hitch_lateral * cos(s.b)) / d;
         double u = v * cos(s.b) + hitch_lateral * sin(s.b);
@@ -187,9 +272,23 @@ bp_bar_advance(bp_bar_state_t *state, double span, double d, double wa,
         s.speed = u;
         s.a += (w - yaw_rate) * h;
         s.b += (omega - w) * h;
+        if (manual && (!isfinite(s.a) || !isfinite(s.b) ||
+            !isfinite(s.steer) || !isfinite(omega) ||
+            fabs(s.a) > max_nose + 1e-8 || fabs(s.b) >= max_yaw ||
+            fabs(s.steer) > max_steer + 1e-8))
+            return false;
     }
     *state = s;
     return true;
+}
+
+static inline bool
+bp_bar_advance(bp_bar_state_t *state, double span, double d, double wa,
+    double wt, double max_nose, double max_steer, double max_yaw,
+    double v, double lateral, double aircraft_delta, double dt)
+{
+    return bp_bar_advance_mode(state, span, d, wa, wt, max_nose, max_steer,
+        max_yaw, v, lateral, aircraft_delta, dt, false);
 }
 
 #endif

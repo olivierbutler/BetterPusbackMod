@@ -240,6 +240,12 @@ It does not lift the gear or take ownership of nosewheel rotation. This is an
 experimental generic towbar model, not an aircraft-specific towing certification.
 See [Towbar design](TOWBAR_DESIGN.md) for geometry, credit and test coverage.
 
+During manual towbar movement, both the nose-wheel and towbar joints are
+regulated together in either direction. A rapid steering reversal can be
+moderated to keep the articulation within its geometry limits. The existing
+hard movement limits, automatic pushback and parking-brake behavior are
+unchanged.
+
 ## 5. Saved routes
 
 The default-off **Legacy route recall** preference selects the original
