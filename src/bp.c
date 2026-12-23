@@ -862,6 +862,7 @@ static const acf_t *idle_aircraft_info(void);
 static float bp_run(float elapsed, float elapsed2, int counter, void *refcon);
 
 static void bp_complete(void);
+static void bp_tug_failed(const char *msg);
 /* BP_TOWBAR_BEGIN */
 static bool_t is_towbar(void);
 static bool_t motion_observation_valid(void);
@@ -4236,6 +4237,35 @@ bp_complete(void) {
 }
 
 /*
+ * Ends the operation after a tug failure. A tug that is not yet attached
+ * keeps an accepted plan, so the next tug request can use it.
+ */
+static void
+bp_tug_failed(const char *msg)
+{
+    list_t segs;
+    const bool_t keep_plan = !slave_mode && !bp_connected &&
+        !emergency_tow_is_active() && !bp_cam_is_running() &&
+        list_head(&bp.segs) != NULL;
+
+    if (msg != NULL) {
+        XPLMSpeakString(msg);
+        logMsg(BP_WARN_LOG "Tug failure: %s", msg);
+    }
+    if (!keep_plan) {
+        bp_complete();
+        return;
+    }
+    list_create(&segs, sizeof(seg_t), offsetof(seg_t, node));
+    list_move_tail(&segs, &bp.segs);
+    bp_complete();
+    list_move_tail(&bp.segs, &segs);
+    list_destroy(&segs);
+    plan_complete = B_TRUE; /* BP_DATAREF plan_complete */
+    logMsg(BP_INFO_LOG "Accepted plan kept for the next tug request");
+}
+
+/*
  * Returns B_TRUE when the late plan phase can be exited. This occurs when:
  * 1) if the machine is a master, the user must have completed the plan
  *	AND exited the pushback camera.
@@ -4270,7 +4300,7 @@ pb_step_tug_load(void) {
         if (bp_ls.tug == NULL) {
             /* tug_alloc_auto already spoke the error */
             nw_fault(BP_NW_CONTROLLER_FAILURE);
-            bp_complete();
+            bp_tug_failed(NULL);
             return (B_FALSE);
         }
         strlcpy(bp_tug_name, bp_ls.tug->info->tug_name,
@@ -4314,7 +4344,7 @@ pb_step_tug_load(void) {
             logMsg(BP_ERROR_LOG "%s", msg);
             XPLMSpeakString(msg);
             nw_fault(BP_NW_CONTROLLER_FAILURE);
-            bp_complete();
+            bp_tug_failed(NULL);
             return (B_FALSE);
         }
     }
@@ -4393,8 +4423,7 @@ pb_step_start(void) {
 /* BP_TOWBAR_BEGIN */
             if (is_towbar()) {
                 if (!tug_drive2point(bp_ls.tug, p_end, bp.cur_pos.hdg)) {
-                    XPLMSpeakString(_("Towbar tug cannot plan a clear path"));
-                    bp_complete();
+                    bp_tug_failed(_("Towbar tug cannot plan a clear path"));
                     return;
                 }
             } else
@@ -4413,8 +4442,7 @@ pb_step_start(void) {
                 if (!tug_drive2point(bp_ls.tug, left_off,
                     normalize_hdg(bp.cur_pos.hdg - 90)) ||
                     !tug_drive2point(bp_ls.tug, p_end, bp.cur_pos.hdg)) {
-                    XPLMSpeakString(_("Towbar tug cannot plan a clear path"));
-                    bp_complete();
+                    bp_tug_failed(_("Towbar tug cannot plan a clear path"));
                     return;
                 }
             } else {
@@ -4506,16 +4534,14 @@ pb_step_waiting_for_pbrake(void) {
         bp_bar_state_t *s = &bp_ls.tug->bar;
         bp_bar_state_t target = *s;
         if (!towbar_connection_pitch(&target.pitch)) {
-            XPLMSpeakString(_("Towbar tug cannot reach the aircraft tow pin"));
-            bp_complete();
+            bp_tug_failed(_("Towbar tug cannot reach the aircraft tow pin"));
             return;
         }
         p_end = towbar_origin(bp.cur_pos.pos, bp.cur_pos.hdg, &target);
         s->approach_pitch = target.pitch;
         s->approach_distance = vect2_dist(bp_ls.tug->pos.pos, p_end);
         if (!tug_drive2point(bp_ls.tug, p_end, bp.cur_pos.hdg)) {
-            XPLMSpeakString(_("Towbar tug cannot reach the aircraft tow pin"));
-            bp_complete();
+            bp_tug_failed(_("Towbar tug cannot reach the aircraft tow pin"));
             return;
         }
         bp.step++;
@@ -4685,8 +4711,7 @@ pb_step_grab(void) {
                     towbar_origin(bp.cur_pos.pos, bp.cur_pos.hdg, s)) > 1 ||
                 fabs(rel_hdg(tug->pos.hdg, normalize_hdg(bp.cur_pos.hdg +
                     BP_BAR_DEG(s->a + s->b)))) > 5) {
-                XPLMSpeakString(_("Towbar tug cannot reach the aircraft tow pin"));
-                bp_complete();
+                bp_tug_failed(_("Towbar tug cannot reach the aircraft tow pin"));
                 return;
             }
             s->attached = true;

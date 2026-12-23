@@ -824,6 +824,8 @@ connect_first_begin(bool_t emergency)
 
     if (!keep_legacy_plan && bp_num_segs())
         bp_delete_all_segs();
+    else if (keep_legacy_plan)
+        logMsg(BP_INFO_LOG "Accepted pre-plan kept for the tug connection");
 
     if (!bp_start()) {
         late_plan_requested = B_FALSE;
