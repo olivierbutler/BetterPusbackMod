@@ -94,6 +94,12 @@ def render(name, refs, location, target, inside=False, night=False):
     bpy.ops.render.render(write_still=True)
 
 
+if "--steering-detail" in sys.argv:
+    render("steering-forward.png", {"bp/anim/driver_orientation": 0},
+           (2.6, 1.48, 2.45), (0, 1.12, 2.12))
+    render("steering-reverse.png", {"bp/anim/driver_orientation": 1},
+           (2.6, .22, 2.45), (0, .58, 2.12))
+    sys.exit(0)
 if "--camera-study" in sys.argv:
     for i, camera in enumerate(((.43, 1.17, 2.53), (.50, 1.34, 2.61),
                                 (.47, 1.10, 2.64), (.42, 1.44, 2.55))):

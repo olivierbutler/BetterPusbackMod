@@ -19,6 +19,7 @@ SEAT_ORIGINAL = np.array((0.0, 1.64, -1.034))
 SEAT_PIVOT = np.array((0.0, 1.64, -0.85))
 DRIVER_SCALE = 0.94
 DRIVER_OFFSET = np.array((0.0, 0.025, -0.065))
+DONOR_SEAT_PIVOT = np.array((0.16333422, 0.16405144, -2.45108938))
 # Inboard of the right-hand front window, with a clear view past the
 # external HVAC unit. BPB uses forward-positive Z, unlike OBJ8.
 CAM_POS = (0.42, 2.55, 1.44)
@@ -30,6 +31,9 @@ SEAT_ISLANDS = {
     10448: 28, 10470: 12, 10502: 12, 10532: 28,
     13532: 108, 13640: 44, 13684: 108, 13792: 108, 13900: 108,
 }
+STEERING_COLUMN = (2050, 36)
+STEERING_WHEEL = (10520, 384)
+STEERING_FLOOR_MOUNT = np.array((0.0, -0.11, -0.70))
 DONOR_CROP = (0, 3000, 448, 3600)
 DONOR_DEST = (2208, 704)
 PAD = 8
@@ -101,6 +105,70 @@ def fmt_vertex(v):
     return "VT\t" + "\t".join(f"{x:.9g}" for x in v)
 
 
+def seat_frame(v):
+    v = v.copy()
+    v[:, :3] -= SEAT_ORIGINAL
+    v[:, [0, 2, 3, 5]] *= -1
+    return v
+
+
+def bounds_center(points):
+    return (points.min(0) + points.max(0)) / 2
+
+
+def principal_axis(points, index):
+    axis = np.linalg.eigh(np.cov(np.unique(points.round(6), axis=0).T))[1][:, index]
+    return axis * np.sign(axis[1])
+
+
+def rotation_x(angle):
+    c, s = np.cos(angle), np.sin(angle)
+    return np.array(((1, 0, 0), (0, c, -s), (0, s, c)))
+
+
+def yz_angle(vector):
+    return np.arctan2(vector[2], vector[1])
+
+
+def transform_geometry(vertices, origin, destination, linear):
+    v = vertices.copy()
+    v[:, :3] = (v[:, :3] - origin) @ linear.T + destination
+    v[:, 3:6] = v[:, 3:6] @ np.linalg.inv(linear)
+    v[:, 3:6] /= np.linalg.norm(v[:, 3:6], axis=1)[:, None]
+    return v
+
+
+def fit_steering(wheel, column, donor):
+    """Keep the original TEVY wheel but match the donor's grip geometry."""
+    wheel = seat_frame(wheel)
+    column = seat_frame(column)
+    reference = donor.primitives(donor.block("Steering wheel (front", "Rear wiper"))
+    target = (reference["Steering wheel (front"][:, :3] - DONOR_SEAT_PIVOT)
+    target = target * DRIVER_SCALE + DRIVER_OFFSET
+    center = bounds_center(target)
+    normal = principal_axis(wheel[:, :3], 0)
+    target_normal = principal_axis(target, 0)
+    scale = np.ptp(target[:, 0]) / np.ptp(wheel[:, 0])
+    wheel = transform_geometry(wheel, bounds_center(wheel[:, :3]), center,
+                               rotation_x(yz_angle(target_normal) - yz_angle(normal)) * scale)
+
+    # Extend the original column from the cabin floor to the relocated hub.
+    # Its lower mount and wheel share the driver's swivel transform.
+    axis = principal_axis(column[:, :3], 2)
+    projected = column[:, :3] @ axis
+    bottom = column[projected < projected.min() + .001, :3].mean(0)
+    top = column[projected > projected.max() - .001, :3].mean(0)
+    source_axis = (top - bottom) / np.linalg.norm(top - bottom)
+    target_axis = center - STEERING_FLOOR_MOUNT
+    axial_scale = np.linalg.norm(target_axis) / np.linalg.norm(top - bottom)
+    target_axis /= np.linalg.norm(target_axis)
+    radial_scale = .8
+    stretch = radial_scale * np.eye(3) + (axial_scale - radial_scale) * np.outer(source_axis, source_axis)
+    column = transform_geometry(column, bottom, STEERING_FLOOR_MOUNT,
+                                rotation_x(yz_angle(target_axis) - yz_angle(source_axis)) @ stretch)
+    return wheel, column
+
+
 def add_texture(base, donor, lit, dest):
     from PIL import Image
 
@@ -151,11 +219,24 @@ def integrate(base_obj, donor_obj, dest):
     assert np.all(seat_xyz.max(0) <= (.44, 2.75, -.60))
     # The donor's neutral driver faces -Z. Rotate the seat from its original
     # +Z orientation into the same local frame; preserve its UVs/material.
-    for index in seat_indices:
-        v = base.vertices[index].copy()
-        v[:3] -= SEAT_ORIGINAL
-        v[[0, 2, 3, 5]] *= -1
+    for index, v in zip(seat_indices, seat_frame(base.vertices[seat_indices])):
         base.vertex_lines[index] = fmt_vertex(v)
+
+    def island_indices(island):
+        first, count = island
+        assert len(islands[first]) == count
+        return base.indices[(np.array(islands[first])[:, None] * 3 +
+                             np.arange(3)).ravel()]
+
+    wheel_indices = island_indices(STEERING_WHEEL)
+    column_indices = island_indices(STEERING_COLUMN)
+    wheel, column = fit_steering(base.vertices[wheel_indices],
+                                 base.vertices[column_indices], donor)
+    for indices, geometry in ((wheel_indices, wheel), (column_indices, column)):
+        assert not seat[indices // 3].any()
+        seat[indices // 3] = True
+        for index, v in zip(indices, geometry):
+            base.vertex_lines[index] = fmt_vertex(v)
 
     glass_vertices = np.all(np.isclose(base.vertices[:, 6:], GLASS_UV,
                                        atol=1e-8, rtol=0), axis=1)
@@ -253,7 +334,7 @@ def integrate(base_obj, donor_obj, dest):
     idx_lines += [f"IDX\t{n}" for n in indices[len(indices) // 10 * 10:]]
     path = dest / "tevy-towbar-animated.obj"
     path.write_text("\n".join(header + vertices + [""] + idx_lines + [""] + commands) + "\n")
-    print(f"{len(seat_indices) // 3} seat, {glass.sum()} glass, "
+    print(f"{seat.sum()} seat and steering, {glass.sum()} glass, "
           f"{len(extra_indices) // 3} added driver triangles; cam_pos {' '.join(map(str, CAM_POS))}")
 
 

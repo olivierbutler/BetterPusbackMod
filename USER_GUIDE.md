@@ -223,10 +223,13 @@ CSV segment so its metadata stays correct across automatic/manual switches.
 
 ### Tug model and articulated towbar (experimental)
 
-In **Preferences > Miscellaneous > Tug model**, choose **Automatic** (the
-default) to select a compatible tug at random, or select an installed model
-such as `TEVY-Towbar.tug` and Save. All aircraft, airport and model compatibility
-checks remain active. If the requested model is missing or incompatible, BPB
+In **Preferences > Settings related to the current aircraft > Tug model**,
+choose **Automatic** (the default for each aircraft) to select a compatible
+tug at random, or select an installed model such as `TEVY-Towbar.tug` and Save.
+The choice is remembered by ACF filename, like the other aircraft preferences.
+The old global tug selection is not inherited: choose the desired model
+separately for each aircraft after upgrading. All aircraft, airport and model
+compatibility checks remain active. If the requested model is missing or incompatible, BPB
 reports the problem instead of silently substituting another model. Choose
 Automatic to return to the ordinary selection. Emergency Tow and shared cockpit
 always use automatic selection and do not support towbar models.
