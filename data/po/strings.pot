@@ -1642,3 +1642,7 @@ msgid   "Speeds up automatic pushback and towing, including turns, "
         "manual towing, ground handling or parking-brake checks. Saved "
         "changes apply to the next operation."
 msgstr  ""
+
+#: src/bp.c
+msgid   "Pushback route is too tight for the current steering limits. Please replan."
+msgstr  ""

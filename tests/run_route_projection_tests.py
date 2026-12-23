@@ -8,7 +8,7 @@ import re
 import subprocess
 import tempfile
 
-from run_pushback_speed_tests import definitions, function, source
+from run_pushback_speed_tests import definitions, function
 
 
 def main():
@@ -17,7 +17,7 @@ def main():
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[1]
     lib = Path(os.environ.get("LIBACFUTILS", repo.parent / "libacfutils"))
-    driving = source("driving.c")
+    driving = (repo / "src/driving.c").read_text()
     geom = (lib / "src/geom.c").read_text()
 
     with tempfile.TemporaryDirectory(prefix="bpb-projection-") as tmp:

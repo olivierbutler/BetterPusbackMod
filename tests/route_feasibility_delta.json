@@ -1,0 +1,210 @@
+{
+  "bp.c": [
+    [
+      "\nstatic bool_t inited = B_FALSE;\nstatic XPLMFlightLoopID bp_floop = NULL;\n\n/* Stable semantic values, deliberately independent of pushback_step_t. */\ntypedef enum {\n",
+      "\nstatic bool_t inited = B_FALSE;\nstatic XPLMFlightLoopID bp_floop = NULL;\nstatic struct {\n    char path[512];\n    acf_t info;\n} idle_aircraft;\n\n/* Stable semantic values, deliberately independent of pushback_step_t. */\ntypedef enum {\n"
+    ],
+    [
+      "const char *bp_hint_previous_status_str = NULL;\n\nstatic bool_t read_acf_file_info(void);\n\nstatic float bp_run(float elapsed, float elapsed2, int counter, void *refcon);\n\n",
+      "const char *bp_hint_previous_status_str = NULL;\n\nstatic bool_t read_acf_file_info(void);\nstatic const acf_t *idle_aircraft_info(void);\n\nstatic float bp_run(float elapsed, float elapsed2, int counter, void *refcon);\n\n"
+    ],
+    [
+      "    enum {\n        AIRLINE_MIN_MTOW = 7000\n    };\n    bool_t result = (dr_getf(&drs.mtow) >= AIRLINE_MIN_MTOW &&\n                     !bp.acf.model_flags.is_experimental &&\n                     (!bp.acf.model_flags.is_general_aviation || bp.acf.model_flags.is_airliner ) &&\n                     !bp.acf.model_flags.is_glider &&\n                     !bp.acf.model_flags.is_helicopter &&\n                     !bp.acf.model_flags.is_military &&\n                     !bp.acf.model_flags.is_sci_fi &&\n                     !bp.acf.model_flags.is_ultralight &&\n                     !bp.acf.model_flags.is_vtol &&\n                     !bp.acf.model_flags.fly_like_a_helo);\n\n    return result;\n}\n",
+      "    enum {\n        AIRLINE_MIN_MTOW = 7000\n    };\n    const acf_t *acf = &bp.acf;\n    double mtow;\n\n    if (inited) {\n        mtow = dr_getf(&drs.mtow);\n    } else {\n        /* Idle UI runs before the pushback engine has bound its datarefs. */\n        XPLMDataRef ref = XPLMFindDataRef(\"sim/aircraft/weight/acf_m_max\");\n        if (ref == NULL)\n            return (B_FALSE);\n        XPLMDataTypeID type = XPLMGetDataRefTypes(ref);\n        if (type & xplmType_Double)\n            mtow = XPLMGetDatad(ref);\n        else if (type & xplmType_Float)\n            mtow = XPLMGetDataf(ref);\n        else if (type & xplmType_Int)\n            mtow = XPLMGetDatai(ref);\n        else\n            return (B_FALSE);\n        if (!isfinite(mtow) || mtow < AIRLINE_MIN_MTOW)\n            return (B_FALSE);\n        acf = idle_aircraft_info();\n        if (acf == NULL)\n            return (B_FALSE);\n    }\n    bool_t result = (mtow >= AIRLINE_MIN_MTOW &&\n                     !acf->model_flags.is_experimental &&\n                     (!acf->model_flags.is_general_aviation || acf->model_flags.is_airliner ) &&\n                     !acf->model_flags.is_glider &&\n                     !acf->model_flags.is_helicopter &&\n                     !acf->model_flags.is_military &&\n                     !acf->model_flags.is_sci_fi &&\n                     !acf->model_flags.is_ultralight &&\n                     !acf->model_flags.is_vtol &&\n                     !acf->model_flags.fly_like_a_helo);\n\n    return result;\n}\n"
+    ],
+    [
+      " * Reads the aircraft's .acf file and grabs the info we want from it.\n */\nstatic bool_t\nread_acf_file_info(void) {\n    char my_acf[512], my_path[512];\n    FILE *fp;\n    char *line = NULL;\n    size_t cap = 0;\n    bool_t parsing_props = B_FALSE;\n\n    XPLMGetNthAircraftModel(0, my_acf, my_path);\n    fp = fopen(my_path, \"rb\");\n    if (fp == NULL) {\n        logMsg(BP_ERROR_LOG \"error reading %s: %s\", my_acf, strerror(errno));\n        return (B_FALSE);\n    }\n\n#define    PARSE_FLAG_PARAM(flag) \\\n    do { \\\n",
+      " * Reads the aircraft's .acf file and grabs the info we want from it.\n */\nstatic bool_t\nread_acf_model_flags(const char *path, acf_t *acf) {\n    FILE *fp;\n    char *line = NULL;\n    size_t cap = 0;\n    bool_t parsing_props = B_FALSE;\n    bool_t complete_props = B_FALSE;\n\n    fp = fopen(path, \"rb\");\n    if (fp == NULL)\n        return (B_FALSE);\n\n#define    PARSE_FLAG_PARAM(flag) \\\n    do { \\\n"
+    ],
+    [
+      "            free_strlist(comps, n); \\\n            continue; \\\n        } \\\n        sscanf(comps[2], \"%d\", &bp.acf.model_flags.flag); \\\n        free_strlist(comps, n); \\\n    } while (0)\n\n",
+      "            free_strlist(comps, n); \\\n            continue; \\\n        } \\\n        sscanf(comps[2], \"%d\", &acf->model_flags.flag); \\\n        free_strlist(comps, n); \\\n    } while (0)\n\n"
+    ],
+    [
+      "                parsing_props = B_TRUE;\n            continue;\n        }\n        if (strcmp(line, \"PROPERTIES_END\") == 0)\n            break;\n        if (strstr(line, \"acf/_is_airliner\") != NULL)\n            PARSE_FLAG_PARAM(is_airliner);\n        else if (strstr(line, \"acf/_is_experimental\") != NULL)\n",
+      "                parsing_props = B_TRUE;\n            continue;\n        }\n        if (strcmp(line, \"PROPERTIES_END\") == 0) {\n            complete_props = B_TRUE;\n            break;\n        }\n        if (strstr(line, \"acf/_is_airliner\") != NULL)\n            PARSE_FLAG_PARAM(is_airliner);\n        else if (strstr(line, \"acf/_is_experimental\") != NULL)\n"
+    ],
+    [
+      "\n#undef    PARSE_FLAG_PARAM\n\n    fclose(fp);\n    free(line);\n\n    return (B_TRUE);\n}\n\nbool_t\nbp_init(void) {\n    const char *reason;\n",
+      "\n#undef    PARSE_FLAG_PARAM\n\n    int error = ferror(fp) ? EIO : (!complete_props ? EINVAL : 0);\n    fclose(fp);\n    free(line);\n\n    if (error != 0) {\n        errno = error;\n        return (B_FALSE);\n    }\n    return (B_TRUE);\n}\n\nstatic bool_t\nread_acf_file_info(void) {\n    char my_acf[512], my_path[512];\n    XPLMGetNthAircraftModel(0, my_acf, my_path);\n    if (!read_acf_model_flags(my_path, &bp.acf)) {\n        logMsg(BP_ERROR_LOG \"error reading %s: %s\", my_acf, strerror(errno));\n        return (B_FALSE);\n    }\n    return (B_TRUE);\n}\n\nstatic const acf_t *\nidle_aircraft_info(void) {\n    char name[512] = {0}, path[512] = {0};\n    XPLMGetNthAircraftModel(0, name, path);\n    if (path[0] == '\\0')\n        return (NULL);\n    if (strcmp(path, idle_aircraft.path) != 0) {\n        acf_t info = {0};\n        idle_aircraft.path[0] = '\\0';\n        if (!read_acf_model_flags(path, &info))\n            return (NULL);\n        idle_aircraft.info = info;\n        strlcpy(idle_aircraft.path, path, sizeof(idle_aircraft.path));\n    }\n    return (&idle_aircraft.info);\n}\n\nbool_t\nbp_init(void) {\n    const char *reason;\n"
+    ],
+    [
+      "    return (nosewheel_forward);\n}\n\nbool_t\nbp_can_start(const char **reason) {\n    seg_t *seg;\n",
+      "    return (nosewheel_forward);\n}\n\nconst char *\nbp_route_infeasible_message(void) {\n    return _(\"Pushback route is too tight for the current steering limits. Please replan.\");\n}\n\nbool_t\nbp_can_start(const char **reason) {\n    seg_t *seg;\n"
+    ],
+    [
+      "            }\n            return (B_FALSE);\n        }\n    } else {\n        logMsg(BP_INFO_LOG \"Manual push: Just started, not checking the pre-plan\");\n    }\n",
+      "            }\n            return (B_FALSE);\n        }\n        if (!slave_mode && !route_geometry_feasible(&bp.veh, &bp.segs)) {\n            if (reason != NULL)\n                *reason = bp_route_infeasible_message();\n            return (B_FALSE);\n        }\n    } else {\n        logMsg(BP_INFO_LOG \"Manual push: Just started, not checking the pre-plan\");\n    }\n"
+    ],
+    [
+      "\n    if (bp_legacy_routes() && emergency_tow_allows_persistent_routes() &&\n        !slave_mode && !late_plan_requested && !push_manual.active &&\n        list_head(&bp.segs) != NULL) {\n        route_save_legacy(&bp.segs);\n    }\n",
+      "\n    if (bp_legacy_routes() && emergency_tow_allows_persistent_routes() &&\n        !slave_mode && !late_plan_requested && !push_manual.active &&\n        !bp.preserve_rejected_legacy_route &&\n        list_head(&bp.segs) != NULL) {\n        route_save_legacy(&bp.segs);\n    }\n"
+    ],
+    [
+      "\nvoid\nbp_fini(void) {\n    if (bp_started && (nw_status.reason == BP_NW_NONE ||\n        nw_status.reason == BP_NW_SOFT_END))\n        bp_nosewheel_status_invalidate(BP_NW_HARD_ABORT);\n",
+      "\nvoid\nbp_fini(void) {\n    idle_aircraft.path[0] = '\\0';\n    if (bp_started && (nw_status.reason == BP_NW_NONE ||\n        nw_status.reason == BP_NW_SOFT_END))\n        bp_nosewheel_status_invalidate(BP_NW_HARD_ABORT);\n"
+    ],
+    [
+      "    if (!inited)\n        return;\n\n    if (bp_ls.outline != NULL) {\n        acf_outline_free(bp_ls.outline);\n        bp_ls.outline = NULL;\n",
+      "    if (!inited)\n        return;\n\n    bp_cam_cancel();\n\n    if (bp_ls.outline != NULL) {\n        acf_outline_free(bp_ls.outline);\n        bp_ls.outline = NULL;\n"
+    ],
+    [
+      "/* BP_TRACE_END */\n    telemetry_stop();\n    motion_reset();\n    /*\n     * Needs to go before the bp_started check in case the planner has\n     * placed segments, but user has not yet started pushback.\n     */\n    bp_delete_all_segs();\n\n    if (!bp_started)\n        return;\n\n    bp_started = B_FALSE;\n    bp_connected = B_FALSE;\n",
+      "/* BP_TRACE_END */\n    telemetry_stop();\n    motion_reset();\n    bp_cam_cancel();\n    /*\n     * Needs to go before the bp_started check in case the planner has\n     * placed segments, but user has not yet started pushback.\n     */\n    bp_delete_all_segs();\n\n    manual_bp_stop();\n    if (!bp_started) {\n        late_plan_requested = B_FALSE;\n        bp_done_notify();\n        return;\n    }\n\n    bp_started = B_FALSE;\n    bp_connected = B_FALSE;\n"
+    ],
+    [
+      " */\nstatic bool_t\nlate_plan_end_cond(void) {\n    return ((!slave_mode && list_head(&bp.segs) != NULL &&\n            !bp_cam_is_running()) || (slave_mode && plan_complete)); /* BP_DATAREF plan_complete */\n}\n\nstatic bool_t\n",
+      " */\nstatic bool_t\nlate_plan_end_cond(void) {\n    return ((!slave_mode && plan_complete && list_head(&bp.segs) != NULL &&\n            !bp_cam_is_running() &&\n            route_geometry_feasible(&bp.veh, &bp.segs)) ||\n            (slave_mode && plan_complete)); /* BP_DATAREF plan_complete */\n}\n\nstatic bool_t\n"
+    ],
+    [
+      "            bp_hint_status_str = emergency_tow_is_active() ?\n                _(\"Tug connected, waiting for emergency tow plan\") :\n                _(\"Tug connected, waiting for pushback plan\");\n            enable_replanning();\n            return;\n        }\n",
+      "            bp_hint_status_str = emergency_tow_is_active() ?\n                _(\"Tug connected, waiting for emergency tow plan\") :\n                _(\"Tug connected, waiting for pushback plan\");\n            if (!slave_mode && !bp_cam_is_running() &&\n                !route_geometry_feasible(&bp.veh, &bp.segs)) {\n                plan_complete = B_FALSE;\n                bp_hint_status_str = bp_route_infeasible_message();\n            }\n            enable_replanning();\n            return;\n        }\n"
+    ],
+    [
+      "            /* Late planning reaches the 1.13 save point after connection. */\n            if (bp_legacy_routes() &&\n                emergency_tow_allows_persistent_routes() &&\n                !push_manual.active && list_head(&bp.segs) != NULL) {\n                route_save_legacy(&bp.segs);\n            }\n",
+      "            /* Late planning reaches the 1.13 save point after connection. */\n            if (bp_legacy_routes() &&\n                emergency_tow_allows_persistent_routes() &&\n                !bp.preserve_rejected_legacy_route &&\n                !push_manual.active && list_head(&bp.segs) != NULL) {\n                route_save_legacy(&bp.segs);\n            }\n"
+    ],
+    [
+      "\n    if ( !push_manual.active ) {\n        seg = list_head(&bp.segs);\n        if  ( seg == NULL ) {\n            bp_hint_status_str = _(\"Waiting for planning the pushback\");\n            return;\n        }\n",
+      "\n    if ( !push_manual.active ) {\n        seg = list_head(&bp.segs);\n        if (slave_mode && seg == NULL) {\n            bp_hint_status_str = _(\"Waiting for planning the pushback\");\n            return;\n        }\n"
+    ],
+    [
+      "    else\n        disable_replanning();\n\n    if (parking_brake_set ||\n        bp.cur_t - bp.last_voice_t <\n            artificial_delay(msg_dur(MSG_CONNECTED))) {\n",
+      "    else\n        disable_replanning();\n\n    if (!slave_mode && !push_manual.active) {\n        bool_t feasible = route_geometry_feasible(&bp.veh, &bp.segs);\n        if (seg == NULL || !feasible || bp_cam_is_running() || !plan_complete) {\n            bp.step_start_t = bp.cur_t;\n            late_plan_requested = B_TRUE;\n            if (!feasible) {\n                plan_complete = B_FALSE;\n                bp_hint_status_str = bp_route_infeasible_message();\n            } else {\n                bp_hint_status_str = _(\"Waiting for planning the pushback\");\n            }\n            return;\n        }\n    }\n\n    if (parking_brake_set ||\n        bp.cur_t - bp.last_voice_t <\n            artificial_delay(msg_dur(MSG_CONNECTED))) {\n"
+    ]
+  ],
+  "bp.h": [
+    [
+      "    double start_hdg;    /* which way we were facing at start */\n\n    list_t segs;\n    bool_t last_seg_is_back;\n    double last_hdg;\n\n",
+      "    double start_hdg;    /* which way we were facing at start */\n\n    list_t segs;\n    bool_t preserve_rejected_legacy_route;\n    bool_t last_seg_is_back;\n    double last_hdg;\n\n"
+    ],
+    [
+      "void bp_fini(void);\n\nbool_t bp_start(void);\n\nbool_t bp_stop(void);\n\n",
+      "void bp_fini(void);\n\nbool_t bp_start(void);\nconst char *bp_route_infeasible_message(void);\n\nbool_t bp_stop(void);\n\n"
+    ]
+  ],
+  "bp_cam.c": [
+    [
+      "        return;\n    }\n    planner_gate_routes.slots[slot] = info;\n    planner_gate_routes.loaded_slot = (int)slot;\n    planner_gate_routes.save_slot = (int)slot;\n    planner_gate_routes.dirty = B_FALSE;\n",
+      "        return;\n    }\n    planner_gate_routes.slots[slot] = info;\n    if (!route_geometry_feasible(&bp.veh, &bp.segs)) {\n        /* The slot remains occupied and can still be used with more steering\n         * authority. Reject only the active copy, not the persisted route. */\n        bp_delete_all_segs();\n        planner_gate_routes.loaded_slot = -1;\n        planner_gate_routes.save_slot = planner_first_empty_route_slot();\n        planner_gate_routes.dirty = B_FALSE;\n        planner_gate_routes.new_route = B_TRUE;\n        planner_gate_routes.suppress_save = B_FALSE;\n        planner_gate_routes.prompt = PLANNER_ROUTE_PROMPT_NONE;\n        planner_route_show_message(\"%s\", bp_route_infeasible_message());\n        logMsg(BP_WARN_LOG \"Gate route slot %u for %s %s exceeds current \"\n            \"steering limits; saved route retained\", slot + 1,\n            planner_gate_context.airport, planner_gate_context.ramp);\n        return;\n    }\n    planner_gate_routes.loaded_slot = (int)slot;\n    planner_gate_routes.save_slot = (int)slot;\n    planner_gate_routes.dirty = B_FALSE;\n"
+    ],
+    [
+      "\n    if (planner_gate_routes.prompt == PLANNER_ROUTE_PROMPT_SELECT)\n        return;\n    policy = gate_route_slot_save_policy(\n        planner_gate_context.recognized != B_FALSE,\n        list_head(&bp.segs) != NULL,\n",
+      "\n    if (planner_gate_routes.prompt == PLANNER_ROUTE_PROMPT_SELECT)\n        return;\n    if (!route_geometry_feasible(&bp.veh, &bp.segs)) {\n        planner_route_show_message(\"%s\", bp_route_infeasible_message());\n        return;\n    }\n    policy = gate_route_slot_save_policy(\n        planner_gate_context.recognized != B_FALSE,\n        list_head(&bp.segs) != NULL,\n"
+    ],
+    [
+      "    char *updateAvailable;\n    double gate_match_distance = NAN, gate_match_heading = NAN;\n    bool_t at_published_start;\n\n    if (cam_inited || !bp_init())\n        return (B_FALSE);\n",
+      "    char *updateAvailable;\n    double gate_match_distance = NAN, gate_match_heading = NAN;\n    bool_t at_published_start;\n    bool_t rejected_route = B_FALSE;\n\n    if (cam_inited || !bp_init())\n        return (B_FALSE);\n"
+    ],
+    [
+      "        memset(&planner_gate_context, 0, sizeof(planner_gate_context));\n        /* Recall the original route without the gate-slot dialog. */\n        if (list_head(&bp.segs) == NULL) {\n            route_load_legacy(GEO_POS2(dr_getf(&drs.lat), dr_getf(&drs.lon)),\n                dr_getf(&drs.hdg), &bp.segs);\n        }\n        planner_gate_routes.new_route = list_head(&bp.segs) == NULL;\n        planner_gate_routes.suppress_save = B_TRUE;\n        logMsg(BP_INFO_LOG \"Planner opened with automatic \"\n            \"legacy route recall; gate-slot selection is disabled\");\n    } else {\n        at_published_start = planner_prepare_gate_context(\n            &gate_match_distance, &gate_match_heading);\n        if (list_head(&bp.segs) == NULL) {\n",
+      "        memset(&planner_gate_context, 0, sizeof(planner_gate_context));\n        /* Recall the original route without the gate-slot dialog. */\n        if (list_head(&bp.segs) == NULL) {\n            bp.preserve_rejected_legacy_route = B_FALSE;\n            route_load_legacy(GEO_POS2(dr_getf(&drs.lat), dr_getf(&drs.lon)),\n                dr_getf(&drs.hdg), &bp.segs);\n        }\n        if (!route_geometry_feasible(&bp.veh, &bp.segs)) {\n            bp.preserve_rejected_legacy_route = B_TRUE;\n            bp_delete_all_segs();\n            rejected_route = B_TRUE;\n        }\n        planner_gate_routes.new_route = list_head(&bp.segs) == NULL;\n        planner_gate_routes.suppress_save = B_TRUE;\n        logMsg(BP_INFO_LOG \"Planner opened with automatic \"\n            \"legacy route recall; gate-slot selection is disabled\");\n    } else {\n        if (!route_geometry_feasible(&bp.veh, &bp.segs)) {\n            bp_delete_all_segs();\n            rejected_route = B_TRUE;\n        }\n        at_published_start = planner_prepare_gate_context(\n            &gate_match_distance, &gate_match_heading);\n        if (list_head(&bp.segs) == NULL) {\n"
+    ],
+    [
+      "        plan_complete = B_FALSE; /* BP_DATAREF plan_complete */\n\n    updateAvailable = getPluginUpdateStatus();\n    if (updateAvailable != NULL)\n    {\n        snprintf(update_message, sizeof(update_message), \"New version of BetterPushBack available: %s (Use SkunkCrafts Updater to update)\", updateAvailable);\n        init_bottom_msg(update_message);\n",
+      "        plan_complete = B_FALSE; /* BP_DATAREF plan_complete */\n\n    updateAvailable = getPluginUpdateStatus();\n    if (rejected_route) {\n        planner_route_show_message(\"%s\", bp_route_infeasible_message());\n        logMsg(BP_WARN_LOG \"Active route exceeds current steering limits; \"\n            \"saved route retained, replan required\");\n    } else if (updateAvailable != NULL)\n    {\n        snprintf(update_message, sizeof(update_message), \"New version of BetterPushBack available: %s (Use SkunkCrafts Updater to update)\", updateAvailable);\n        init_bottom_msg(update_message);\n"
+    ],
+    [
+      "    return (B_TRUE);\n}\n\nbool_t\nbp_cam_stop(void)\n{\n    XPLMCommandRef cockpit_view_cmd;\n\n    if (!cam_inited)\n        return (B_FALSE);\n\n    if (bp_floop_nightlamp != NULL) {\n        XPLMDestroyFlightLoop(bp_floop_nightlamp);\n        bp_floop_nightlamp = NULL;\n",
+      "    return (B_TRUE);\n}\n\nstatic bool_t\nbp_cam_close(bool_t accept)\n{\n    XPLMCommandRef cockpit_view_cmd;\n\n    if (!cam_inited)\n        return (B_FALSE);\n\n    /* Reject acceptance, but never block cancellation/forced cleanup. */\n    if (accept && !slave_mode && !route_geometry_feasible(&bp.veh, &bp.segs)) {\n        planner_route_show_message(\"%s\", bp_route_infeasible_message());\n        return (B_FALSE);\n    }\n    if (!accept)\n        bp_delete_all_segs();\n\n    if (bp_floop_nightlamp != NULL) {\n        XPLMDestroyFlightLoop(bp_floop_nightlamp);\n        bp_floop_nightlamp = NULL;\n"
+    ],
+    [
+      "        \"cursor reuse %llu\",\n        (unsigned long long)planner_cursor_solve_count,\n        (unsigned long long)planner_cursor_reuse_count);*/\n    if (!slave_mode && list_head(&bp.segs) != NULL) {\n        if (!emergency_tow_allows_persistent_routes()) {\n            logMsg(BP_INFO_LOG \"Emergency Tow route accepted for this \"\n                \"session only; hard persistence guard skipped every gate \"\n                \"route cache write\");\n        } else if (bp_legacy_routes()) {\n            logMsg(BP_INFO_LOG \"Route accepted; legacy route \"\n                \"will be saved when pushback starts, without changing \"\n                \"saved gate slots\");\n        } else if (!planner_gate_context.recognized) {\n            logMsg(BP_INFO_LOG \"Route remains available for this pushback \"\n                \"session but was not saved: aircraft did not start at a \"\n",
+      "        \"cursor reuse %llu\",\n        (unsigned long long)planner_cursor_solve_count,\n        (unsigned long long)planner_cursor_reuse_count);*/\n    if (accept && !slave_mode && list_head(&bp.segs) != NULL) {\n        if (!emergency_tow_allows_persistent_routes()) {\n            logMsg(BP_INFO_LOG \"Emergency Tow route accepted for this \"\n                \"session only; hard persistence guard skipped every gate \"\n                \"route cache write\");\n        } else if (bp_legacy_routes()) {\n            if (bp.preserve_rejected_legacy_route)\n                logMsg(BP_INFO_LOG \"Route accepted for this operation only; \"\n                    \"incompatible legacy route retained for other conditions\");\n            else\n                logMsg(BP_INFO_LOG \"Route accepted; legacy route \"\n                    \"will be saved when pushback starts, without changing \"\n                    \"saved gate slots\");\n        } else if (!planner_gate_context.recognized) {\n            logMsg(BP_INFO_LOG \"Route remains available for this pushback \"\n                \"session but was not saved: aircraft did not start at a \"\n"
+    ],
+    [
+      "    clear_bottom_msg();\n\n    if (!slave_mode)\n        plan_complete = (list_head(&bp.segs) != NULL); /* BP_DATAREF plan_complete */\n\n    return (B_TRUE);\n}\n\nbool_t\nbp_cam_is_running(void)\n{\n",
+      "    clear_bottom_msg();\n\n    if (!slave_mode)\n        plan_complete = (accept && list_head(&bp.segs) != NULL); /* BP_DATAREF plan_complete */\n\n    return (B_TRUE);\n}\n\nbool_t\nbp_cam_stop(void)\n{\n    return bp_cam_close(B_TRUE);\n}\n\nvoid\nbp_cam_cancel(void)\n{\n    if (bp_cam_close(B_FALSE))\n        bp_planner_cancel_notify();\n}\n\nbool_t\nbp_cam_is_running(void)\n{\n"
+    ]
+  ],
+  "bp_cam.h": [
+    [
+      "bool_t bp_cam_start(void);\n\nbool_t bp_cam_stop(void);\n\nbool_t bp_cam_is_running(void);\n\n",
+      "bool_t bp_cam_start(void);\n\nbool_t bp_cam_stop(void);\nvoid bp_cam_cancel(void);\n\nbool_t bp_cam_is_running(void);\n\n"
+    ]
+  ],
+  "driving.c": [
+    [
+      "    return (-1);\n}\n\nstatic int\ncompute_segs_impl(const vehicle_t *veh, vect2_t start_pos, double start_hdg,\n                  vect2_t end_pos, double end_hdg, list_t *segs, bool_t recurse) {\n",
+      "    return (-1);\n}\n\n/* Use the same steering reserve for new and recalled routes. */\nstatic double\nplanner_min_turn_radius(const vehicle_t *veh) {\n    return MAX(tan(DEG2RAD(90 - (veh->max_steer * SEG_TURN_MULT))) *\n        veh->wheelbase, MIN_TURN_RADIUS);\n}\n\nbool_t\nroute_geometry_feasible(const vehicle_t *veh, const list_t *segs) {\n    if (list_head(segs) == NULL)\n        return B_TRUE;\n    if (!isfinite(veh->wheelbase) || veh->wheelbase <= 0 ||\n        !isfinite(veh->max_steer) || veh->max_steer <= 0 ||\n        veh->max_steer >= 90)\n        return B_FALSE;\n    const double min_radius = planner_min_turn_radius(veh);\n    if (!isfinite(min_radius))\n        return B_FALSE;\n    for (const seg_t *seg = list_head(segs); seg != NULL;\n         seg = list_next(segs, seg)) {\n        if (seg->type == SEG_TYPE_STRAIGHT)\n            continue;\n        /* Legacy route radii are serialized to three decimal places. */\n        if (seg->type != SEG_TYPE_TURN || !isfinite(seg->turn.r) ||\n            seg->turn.r <= 0 || seg->turn.r < min_radius - 0.00051)\n            return B_FALSE;\n    }\n    return B_TRUE;\n}\n\nstatic int\ncompute_segs_impl(const vehicle_t *veh, vect2_t start_pos, double start_hdg,\n                  vect2_t end_pos, double end_hdg, list_t *segs, bool_t recurse) {\n"
+    ],
+    [
+      "     * SEG_TURN_MULT), to allow for some oversteering correction.\n     * Also limit the radius to something sensible (MIN_TURN_RADIUS).\n     */\n    min_radius = MAX(tan(DEG2RAD(90 - (veh->max_steer * SEG_TURN_MULT))) *\n                     veh->wheelbase, MIN_TURN_RADIUS);\n\n    /*\n     * If the amount of heading change is tiny, just project the desired\n",
+      "     * SEG_TURN_MULT), to allow for some oversteering correction.\n     * Also limit the radius to something sensible (MIN_TURN_RADIUS).\n     */\n    min_radius = planner_min_turn_radius(veh);\n\n    /*\n     * If the amount of heading change is tiny, just project the desired\n"
+    ],
+    [
+      "    char *filename = mkpathname(ROUTE_TABLE_DIRS, ROUTE_TABLE_FILENAME,\n                                NULL);\n    FILE *fp = fopen(filename, \"r\");\n    route_t *r = NULL;\n    avl_tree_t *t = safe_calloc(1, sizeof(*t));\n    route_table_create(t);\n\n    if (fp == NULL)\n        goto out;\n\n    while (!feof(fp)) {\n        char word[64];\n        if (fscanf(fp, \"%63s\", word) != 1)\n            continue;\n        if (*word == '#') {\n            while (fgetc(fp) != '\\n' && !feof(fp));\n            continue;\n        }\n        if (strcmp(word, \"route\") == 0) {\n            if (r != NULL && list_head(&r->segs) == NULL)\n                goto out;\n            r = route_alloc(NULL, NULL);\n        } else if (strcmp(word, \"seg\") == 0) {\n            seg_t seg;\n",
+      "    char *filename = mkpathname(ROUTE_TABLE_DIRS, ROUTE_TABLE_FILENAME,\n                                NULL);\n    FILE *fp = fopen(filename, \"r\");\n    const int open_error = (fp == NULL ? errno : 0);\n    route_t *r = NULL;\n    avl_tree_t *t = safe_calloc(1, sizeof(*t));\n    route_table_create(t);\n\n    if (fp == NULL) {\n        if (open_error != ENOENT)\n            goto invalid;\n        goto out;\n    }\n\n    char word[64];\n    while (fscanf(fp, \"%63s\", word) == 1) {\n        if (*word == '#') {\n            int ch;\n            while ((ch = fgetc(fp)) != '\\n' && ch != EOF);\n            continue;\n        }\n        if (strcmp(word, \"route\") == 0) {\n            if (r != NULL && list_head(&r->segs) == NULL)\n                goto invalid;\n            r = route_alloc(NULL, NULL);\n        } else if (strcmp(word, \"seg\") == 0) {\n            seg_t seg;\n"
+    ],
+    [
+      "            if (r == NULL) {\n                logMsg(BP_ERROR_LOG \"error parsing %s: 'seg' keyword must \"\n                                    \"follow a 'route' keyword.\", filename);\n                goto out;\n            }\n            if (fscanf(fp, \"%u\", &seg.type) != 1 ||\n                seg.type > SEG_TYPE_TURN) {\n                logMsg(BP_ERROR_LOG \"Error parsing %s: missing or bad \"\n                                    \"segment type following 'seg' keyword\",\n                       filename);\n                goto out;\n            }\n            seg.have_world_coords = B_TRUE;\n            if (fscanf(fp, \"%lf %lf %lf %lf %lf %lf %u\",\n",
+      "            if (r == NULL) {\n                logMsg(BP_ERROR_LOG \"error parsing %s: 'seg' keyword must \"\n                                    \"follow a 'route' keyword.\", filename);\n                goto invalid;\n            }\n            if (fscanf(fp, \"%u\", &seg.type) != 1 ||\n                seg.type > SEG_TYPE_TURN) {\n                logMsg(BP_ERROR_LOG \"Error parsing %s: missing or bad \"\n                                    \"segment type following 'seg' keyword\",\n                       filename);\n                goto invalid;\n            }\n            seg.have_world_coords = B_TRUE;\n            if (fscanf(fp, \"%lf %lf %lf %lf %lf %lf %u\",\n"
+    ],
+    [
+      "                !is_valid_hdg(seg.end_hdg)) {\n                logMsg(BP_ERROR_LOG \"Error parsing %s: bad coordinates \"\n                       \"following 'seg' keyword\", filename);\n                goto out;\n            }\n            switch (seg.type) {\n                case SEG_TYPE_STRAIGHT: {\n",
+      "                !is_valid_hdg(seg.end_hdg)) {\n                logMsg(BP_ERROR_LOG \"Error parsing %s: bad coordinates \"\n                       \"following 'seg' keyword\", filename);\n                goto invalid;\n            }\n            switch (seg.type) {\n                case SEG_TYPE_STRAIGHT: {\n"
+    ],
+    [
+      "                        logMsg(BP_ERROR_LOG \"Error parsing %s: bad length \"\n                                            \"following 'seg 0' keyword\",\n                               filename);\n                        goto out;\n                    }\n                    break;\n                }\n                case SEG_TYPE_TURN:\n                    if (fscanf(fp, \"%lf %u %u\", &seg.turn.r,\n                               &seg.turn.right, &seg.user_placed) != 3) {\n                        logMsg(BP_ERROR_LOG \"Error parsing %s: bad turn \"\n                                            \"info following 'seg 1' keyword\",\n                               filename);\n                        goto out;\n                    }\n                    break;\n            }\n",
+      "                        logMsg(BP_ERROR_LOG \"Error parsing %s: bad length \"\n                                            \"following 'seg 0' keyword\",\n                               filename);\n                        goto invalid;\n                    }\n                    break;\n                }\n                case SEG_TYPE_TURN:\n                    if (fscanf(fp, \"%lf %u %u\", &seg.turn.r,\n                               &seg.turn.right, &seg.user_placed) != 3 ||\n                        !isfinite(seg.turn.r) || seg.turn.r <= 0) {\n                        logMsg(BP_ERROR_LOG \"Error parsing %s: bad turn \"\n                                            \"info following 'seg 1' keyword\",\n                               filename);\n                        goto invalid;\n                    }\n                    break;\n            }\n"
+    ],
+    [
+      "        } else {\n            logMsg(BP_ERROR_LOG \"Error parsing %s: unrecognized keyword '%s'\",\n                   filename, word);\n            goto out;\n        }\n    }\n\n    out:\n    if (r != NULL && list_head(&r->segs) == NULL) {\n        logMsg(BP_ERROR_LOG \"Error parsing %s: found route with no segments\",\n               filename);\n        route_free(r);\n    }\n    free(filename);\n    if (fp != NULL)\n        fclose(fp);\n",
+      "        } else {\n            logMsg(BP_ERROR_LOG \"Error parsing %s: unrecognized keyword '%s'\",\n                   filename, word);\n            goto invalid;\n        }\n    }\n\n    if (ferror(fp) || (r != NULL && list_head(&r->segs) == NULL))\n        goto invalid;\n    goto out;\n\n    invalid:\n    /* A partial route table is not a valid recall or replacement source. */\n    logMsg(BP_WARN_LOG \"Cannot read complete route cache %s; preserving file\", filename);\n    if (r != NULL && list_head(&r->segs) == NULL) {\n        route_free(r);\n        r = NULL;\n    }\n    route_table_destroy(t);\n    free(t);\n    t = NULL;\n\n    out:\n    free(filename);\n    if (fp != NULL)\n        fclose(fp);\n"
+    ],
+    [
+      "    ASSERT(list_head(segs) != NULL);\n\n    t = routes_load();\n    (void) route_alloc(t, segs);\n    (void) routes_store(t);\n    routes_free(t);\n",
+      "    ASSERT(list_head(segs) != NULL);\n\n    t = routes_load();\n    if (t == NULL)\n        return;\n    (void) route_alloc(t, segs);\n    (void) routes_store(t);\n    routes_free(t);\n"
+    ],
+    [
+      "    ASSERT3P(list_head(segs), ==, NULL);\n\n    t = routes_load();\n\n    srch.pos = start_pos;\n    srch.pos_ecef = geo2ecef_mtr(GEO_POS3(start_pos.lat, start_pos.lon, 0),\n",
+      "    ASSERT3P(list_head(segs), ==, NULL);\n\n    t = routes_load();\n    if (t == NULL)\n        return;\n\n    srch.pos = start_pos;\n    srch.pos_ecef = geo2ecef_mtr(GEO_POS3(start_pos.lat, start_pos.lon, 0),\n"
+    ],
+    [
+      "\n    ASSERT(list_head(segs) != NULL);\n    table = routes_load();\n    saved = route_alloc(table, segs);\n    for (route = avl_first(table); route != NULL; route = next) {\n        next = AVL_NEXT(table, route);\n",
+      "\n    ASSERT(list_head(segs) != NULL);\n    table = routes_load();\n    if (table == NULL)\n        return;\n    saved = route_alloc(table, segs);\n    for (route = avl_first(table); route != NULL; route = next) {\n        next = AVL_NEXT(table, route);\n"
+    ],
+    [
+      "\n    ASSERT3P(list_head(segs), ==, NULL);\n    table = routes_load();\n    anchor.pos_ecef = geo2ecef_mtr(\n        GEO_POS3(start_pos.lat, start_pos.lon, 0), &wgs84);\n    anchor.hdg = start_hdg;\n",
+      "\n    ASSERT3P(list_head(segs), ==, NULL);\n    table = routes_load();\n    if (table == NULL)\n        return;\n    anchor.pos_ecef = geo2ecef_mtr(\n        GEO_POS3(start_pos.lat, start_pos.lon, 0), &wgs84);\n    anchor.hdg = start_hdg;\n"
+    ]
+  ],
+  "driving.h": [
+    [
+      "\nvoid route_load(geo_pos2_t start_pos, double start_hdg, list_t *segs);\n\nvoid route_save_legacy(const list_t *segs);\n\nvoid route_load_legacy(geo_pos2_t start_pos, double start_hdg, list_t *segs);\n",
+      "\nvoid route_load(geo_pos2_t start_pos, double start_hdg, list_t *segs);\n\n/* Read-only check against the route constructor's minimum turn radius. */\nbool_t route_geometry_feasible(const vehicle_t *veh, const list_t *segs);\n\nvoid route_save_legacy(const list_t *segs);\n\nvoid route_load_legacy(geo_pos2_t start_pos, double start_hdg, list_t *segs);\n"
+    ]
+  ],
+  "xplane.c": [
+    [
+      "    }\n\n    if (push_manual.requested) {\n        manual_bp_start();\n    }\n \n\n    stop_cam_handler(NULL, xplm_CommandEnd, NULL); // synchronously stop a possible open cam\n\n    // if late_plan_requested always present plan for final review\n    if ((late_plan_requested || bp_num_segs() == 0) && !slave_mode)\n",
+      "    }\n\n    if (push_manual.requested) {\n        bp_cam_cancel();\n        manual_bp_start();\n    } else {\n        stop_cam_handler(NULL, xplm_CommandEnd, NULL);\n        if (bp_cam_is_running())\n            return (1);\n    }\n\n    // if late_plan_requested always present plan for final review\n    if ((late_plan_requested || bp_num_segs() == 0) && !slave_mode)\n"
+    ],
+    [
+      "    bool_t keep_legacy_plan = bp_legacy_routes() && !emergency &&\n        !bp_cam_is_running() && bp_num_segs() != 0;\n    late_plan_requested = B_TRUE;\n    (void)bp_cam_stop();\n\n    /* Retain a completed legacy pre-plan when its route policy is enabled. */\n    if (!keep_legacy_plan && bp_num_segs())\n",
+      "    bool_t keep_legacy_plan = bp_legacy_routes() && !emergency &&\n        !bp_cam_is_running() && bp_num_segs() != 0;\n    late_plan_requested = B_TRUE;\n    bp_cam_cancel();\n\n    /* Retain a completed legacy pre-plan when its route policy is enabled. */\n    if (!keep_legacy_plan && bp_num_segs())\n"
+    ],
+    [
+      "\nvoid bp_done_notify(void)\n{\n    if (!slave_mode)\n    {\n        prefs_enable = B_TRUE;\n",
+      "\nvoid bp_done_notify(void)\n{\n    start_after_cam = B_FALSE;\n    if (!slave_mode)\n    {\n        prefs_enable = B_TRUE;\n"
+    ],
+    [
+      "#endif\n}\n\n/*\n * Notification from BP engine that a reconnect has been requested at the\n * appropriate time. Behave as if the user had hit \"connect first\" and on\n",
+      "#endif\n}\n\nvoid\nbp_planner_cancel_notify(void)\n{\n    start_after_cam = B_FALSE;\n    ground_ops_ui_resume_after_planner();\n    if (!slave_mode) {\n        prefs_enable = !bp_started;\n        start_pb_plan_enable = !bp_started;\n        stop_pb_plan_enable = B_FALSE;\n        start_pb_enable = !bp_started || bp_connected;\n        conn_first_enable = !bp_started;\n        stop_pb_enable = bp_started;\n        enable_menu_items();\n    }\n}\n\n/*\n * Notification from BP engine that a reconnect has been requested at the\n * appropriate time. Behave as if the user had hit \"connect first\" and on\n"
+    ],
+    [
+      "        bp_nosewheel_status_invalidate(BP_NW_AIRCRAFT_RESET);\n        /* Force a reinit to re-read aircraft size params */\n        smartcopilot_present = dr_find(&smartcopilot_state, \"scp/api/ismaster\");\n        stop_cam_handler(NULL, xplm_CommandEnd, NULL);\n        sharedflight_present = dr_find(&sharedflight_state,\n                                       \"SharedFlight/is_pilot_flying\");\n        bp_fini();\n",
+      "        bp_nosewheel_status_invalidate(BP_NW_AIRCRAFT_RESET);\n        /* Force a reinit to re-read aircraft size params */\n        smartcopilot_present = dr_find(&smartcopilot_state, \"scp/api/ismaster\");\n        bp_cam_cancel();\n        sharedflight_present = dr_find(&sharedflight_state,\n                                       \"SharedFlight/is_pilot_flying\");\n        bp_fini();\n"
+    ],
+    [
+      "    bp_fini();\n    logMsg(BP_INFO_LOG \"bp_fini called from abort_push_handler, bp_started = %d\", bp_started);\n    slave_mode = B_FALSE;\n    coupled_state_change();\n    return (1);\n}\n\n",
+      "    bp_fini();\n    logMsg(BP_INFO_LOG \"bp_fini called from abort_push_handler, bp_started = %d\", bp_started);\n    slave_mode = B_FALSE;\n    manual_bp_stop();\n    bp_done_notify();\n    return (1);\n}\n\n"
+    ]
+  ],
+  "xplane.h": [
+    [
+      "void bp_emergency_tow_session_end_notify(bool_t completed);\n\nvoid bp_done_notify(void);\n\nconst char *bp_get_lang(void);\nbool_t bp_coupling_active(void);\n",
+      "void bp_emergency_tow_session_end_notify(bool_t completed);\n\nvoid bp_done_notify(void);\nvoid bp_planner_cancel_notify(void);\n\nconst char *bp_get_lang(void);\nbool_t bp_coupling_active(void);\n"
+    ]
+  ]
+}

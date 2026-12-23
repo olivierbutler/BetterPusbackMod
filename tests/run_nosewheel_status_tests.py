@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 from towbar_source import without_towbar
+from trace_source import without_trace
 
 
 def function(source, name):

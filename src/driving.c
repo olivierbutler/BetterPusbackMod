@@ -169,6 +169,36 @@ compute_segs_oblique(const vehicle_t *veh, vect2_t start_pos,
     return (-1);
 }
 
+/* Use the same steering reserve for new and recalled routes. */
+static double
+planner_min_turn_radius(const vehicle_t *veh) {
+    return MAX(tan(DEG2RAD(90 - (veh->max_steer * SEG_TURN_MULT))) *
+        veh->wheelbase, MIN_TURN_RADIUS);
+}
+
+bool_t
+route_geometry_feasible(const vehicle_t *veh, const list_t *segs) {
+    if (list_head(segs) == NULL)
+        return B_TRUE;
+    if (!isfinite(veh->wheelbase) || veh->wheelbase <= 0 ||
+        !isfinite(veh->max_steer) || veh->max_steer <= 0 ||
+        veh->max_steer >= 90)
+        return B_FALSE;
+    const double min_radius = planner_min_turn_radius(veh);
+    if (!isfinite(min_radius))
+        return B_FALSE;
+    for (const seg_t *seg = list_head(segs); seg != NULL;
+         seg = list_next(segs, seg)) {
+        if (seg->type == SEG_TYPE_STRAIGHT)
+            continue;
+        /* Legacy route radii are serialized to three decimal places. */
+        if (seg->type != SEG_TYPE_TURN || !isfinite(seg->turn.r) ||
+            seg->turn.r <= 0 || seg->turn.r < min_radius - 0.00051)
+            return B_FALSE;
+    }
+    return B_TRUE;
+}
+
 static int
 compute_segs_impl(const vehicle_t *veh, vect2_t start_pos, double start_hdg,
                   vect2_t end_pos, double end_hdg, list_t *segs, bool_t recurse) {
@@ -193,8 +223,7 @@ compute_segs_impl(const vehicle_t *veh, vect2_t start_pos, double start_hdg,
      * SEG_TURN_MULT), to allow for some oversteering correction.
      * Also limit the radius to something sensible (MIN_TURN_RADIUS).
      */
-    min_radius = MAX(tan(DEG2RAD(90 - (veh->max_steer * SEG_TURN_MULT))) *
-                     veh->wheelbase, MIN_TURN_RADIUS);
+    min_radius = planner_min_turn_radius(veh);
 
     /*
      * If the amount of heading change is tiny, just project the desired
@@ -988,24 +1017,27 @@ routes_load(void) {
     char *filename = mkpathname(ROUTE_TABLE_DIRS, ROUTE_TABLE_FILENAME,
                                 NULL);
     FILE *fp = fopen(filename, "r");
+    const int open_error = (fp == NULL ? errno : 0);
     route_t *r = NULL;
     avl_tree_t *t = safe_calloc(1, sizeof(*t));
     route_table_create(t);
 
-    if (fp == NULL)
+    if (fp == NULL) {
+        if (open_error != ENOENT)
+            goto invalid;
         goto out;
+    }
 
-    while (!feof(fp)) {
-        char word[64];
-        if (fscanf(fp, "%63s", word) != 1)
-            continue;
+    char word[64];
+    while (fscanf(fp, "%63s", word) == 1) {
         if (*word == '#') {
-            while (fgetc(fp) != '\n' && !feof(fp));
+            int ch;
+            while ((ch = fgetc(fp)) != '\n' && ch != EOF);
             continue;
         }
         if (strcmp(word, "route") == 0) {
             if (r != NULL && list_head(&r->segs) == NULL)
-                goto out;
+                goto invalid;
             r = route_alloc(NULL, NULL);
         } else if (strcmp(word, "seg") == 0) {
             seg_t seg;
@@ -1014,14 +1046,14 @@ routes_load(void) {
             if (r == NULL) {
                 logMsg(BP_ERROR_LOG "error parsing %s: 'seg' keyword must "
                                     "follow a 'route' keyword.", filename);
-                goto out;
+                goto invalid;
             }
             if (fscanf(fp, "%u", &seg.type) != 1 ||
                 seg.type > SEG_TYPE_TURN) {
                 logMsg(BP_ERROR_LOG "Error parsing %s: missing or bad "
                                     "segment type following 'seg' keyword",
                        filename);
-                goto out;
+                goto invalid;
             }
             seg.have_world_coords = B_TRUE;
             if (fscanf(fp, "%lf %lf %lf %lf %lf %lf %u",
@@ -1033,7 +1065,7 @@ routes_load(void) {
                 !is_valid_hdg(seg.end_hdg)) {
                 logMsg(BP_ERROR_LOG "Error parsing %s: bad coordinates "
                        "following 'seg' keyword", filename);
-                goto out;
+                goto invalid;
             }
             switch (seg.type) {
                 case SEG_TYPE_STRAIGHT: {
@@ -1048,17 +1080,18 @@ routes_load(void) {
                         logMsg(BP_ERROR_LOG "Error parsing %s: bad length "
                                             "following 'seg 0' keyword",
                                filename);
-                        goto out;
+                        goto invalid;
                     }
                     break;
                 }
                 case SEG_TYPE_TURN:
                     if (fscanf(fp, "%lf %u %u", &seg.turn.r,
-                               &seg.turn.right, &seg.user_placed) != 3) {
+                               &seg.turn.right, &seg.user_placed) != 3 ||
+                        !isfinite(seg.turn.r) || seg.turn.r <= 0) {
                         logMsg(BP_ERROR_LOG "Error parsing %s: bad turn "
                                             "info following 'seg 1' keyword",
                                filename);
-                        goto out;
+                        goto invalid;
                     }
                     break;
             }
@@ -1066,16 +1099,26 @@ routes_load(void) {
         } else {
             logMsg(BP_ERROR_LOG "Error parsing %s: unrecognized keyword '%s'",
                    filename, word);
-            goto out;
+            goto invalid;
         }
     }
 
-    out:
+    if (ferror(fp) || (r != NULL && list_head(&r->segs) == NULL))
+        goto invalid;
+    goto out;
+
+    invalid:
+    /* A partial route table is not a valid recall or replacement source. */
+    logMsg(BP_WARN_LOG "Cannot read complete route cache %s; preserving file", filename);
     if (r != NULL && list_head(&r->segs) == NULL) {
-        logMsg(BP_ERROR_LOG "Error parsing %s: found route with no segments",
-               filename);
         route_free(r);
+        r = NULL;
     }
+    route_table_destroy(t);
+    free(t);
+    t = NULL;
+
+    out:
     free(filename);
     if (fp != NULL)
         fclose(fp);
@@ -1166,6 +1209,8 @@ route_save(const list_t *segs) {
     ASSERT(list_head(segs) != NULL);
 
     t = routes_load();
+    if (t == NULL)
+        return;
     (void) route_alloc(t, segs);
     (void) routes_store(t);
     routes_free(t);
@@ -1211,6 +1256,8 @@ route_load(geo_pos2_t start_pos, double start_hdg, list_t *segs) {
     ASSERT3P(list_head(segs), ==, NULL);
 
     t = routes_load();
+    if (t == NULL)
+        return;
 
     srch.pos = start_pos;
     srch.pos_ecef = geo2ecef_mtr(GEO_POS3(start_pos.lat, start_pos.lon, 0),
@@ -1256,6 +1303,8 @@ route_save_legacy(const list_t *segs) {
 
     ASSERT(list_head(segs) != NULL);
     table = routes_load();
+    if (table == NULL)
+        return;
     saved = route_alloc(table, segs);
     for (route = avl_first(table); route != NULL; route = next) {
         next = AVL_NEXT(table, route);
@@ -1275,6 +1324,8 @@ route_load_legacy(geo_pos2_t start_pos, double start_hdg, list_t *segs) {
 
     ASSERT3P(list_head(segs), ==, NULL);
     table = routes_load();
+    if (table == NULL)
+        return;
     anchor.pos_ecef = geo2ecef_mtr(
         GEO_POS3(start_pos.lat, start_pos.lon, 0), &wgs84);
     anchor.hdg = start_hdg;

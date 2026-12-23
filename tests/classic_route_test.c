@@ -11,6 +11,7 @@ typedef struct { double lat, lon; } geo_pos2_t;
 #define _(text) (text)
 static struct {
     list_t segs;
+    int veh, preserve_rejected_legacy_route;
     int awaiting_plan;
     double step_start_t, cur_t;
 } bp;
@@ -23,6 +24,7 @@ static struct {
 static struct { int active; } push_manual;
 static int slave_mode, late_plan_requested, plan_complete;
 static int classic_enabled, persistent_allowed, cached_route;
+static int incompatible_route;
 static int load_calls, save_calls, default_planner_calls;
 static geo_pos2_t loaded_position;
 static double loaded_heading;
@@ -36,6 +38,11 @@ static int emergency_tow_allows_persistent_routes(void) {
 static void *list_head(const list_t *list) {
     return list->count ? (void *)list : NULL;
 }
+static bool_t route_geometry_feasible(const int *veh, const list_t *list) {
+    (void)veh;
+    return list->count == 0 || !incompatible_route;
+}
+static const char *bp_route_infeasible_message(void) { return "infeasible"; }
 static double dr_getf(const double *dr) { return *dr; }
 static void bp_delete_all_segs(void) { bp.segs.count = 0; }
 static void planner_route_show_message(const char *message) { (void)message; }
@@ -54,7 +61,7 @@ static int emergency_tow_is_active(void) { return !persistent_allowed; }
 static void bp_emergency_tow_planner_notify(void) { ++emergency_notifications; }
 static int bp_cam_is_running(void) { return planner_running; }
 static int bp_num_segs(void) { return bp.segs.count; }
-static int bp_cam_stop(void) { planner_running = 0; return 1; }
+static void bp_cam_cancel(void) { if (planner_running) bp_delete_all_segs(); planner_running = 0; }
 static void enable_replanning(void) { ++replan_calls; }
 static void route_load_legacy(geo_pos2_t position, double heading, list_t *segments) {
     assert(segments->count == 0);
@@ -78,6 +85,7 @@ static void reset(void) {
     planner_gate_routes.save_slot = -1;
     classic_enabled = persistent_allowed = 1;
     cached_route = slave_mode = late_plan_requested = push_manual.active = 0;
+    incompatible_route = 0;
     plan_complete = load_calls = save_calls = default_planner_calls = 0;
     planner_running = bp_connected = replan_calls = emergency_notifications = 0;
     bp_hint_status_str = NULL;
@@ -113,6 +121,33 @@ int main(void) {
     assert(save_calls == 1);
 
     reset();
+    cached_route = 3;
+    incompatible_route = 1;
+    planner_open();
+    assert(!bp.segs.count && bp.preserve_rejected_legacy_route);
+    assert(load_calls == 1 && cached_route == 3 && !save_calls);
+    incompatible_route = 0;
+    bp.segs.count = 2;
+    planner_open();
+    assert(bp.segs.count == 2 && bp.preserve_rejected_legacy_route);
+    start_push();
+    late_plan_requested = 1;
+    plan_complete = 1;
+    accept_late_plan();
+    assert(!save_calls && !late_plan_requested && plan_complete);
+
+    reset();
+    bp.segs.count = 2;
+    incompatible_route = late_plan_requested = plan_complete = 1;
+    accept_late_plan();
+    assert(late_plan_requested && !plan_complete && !save_calls && replan_calls == 1);
+    assert(strcmp(bp_hint_status_str, "infeasible") == 0);
+    incompatible_route = 0;
+    plan_complete = 1;
+    accept_late_plan();
+    assert(!late_plan_requested && plan_complete && save_calls == 1);
+
+    reset();
     planner_open();
     assert(load_calls == 1 && bp.segs.count == 0);
     assert(planner_gate_routes.new_route && planner_gate_routes.suppress_save);
@@ -141,7 +176,7 @@ int main(void) {
         assert(save_calls == (eligible && !late_plan_requested));
         save_calls = 0;
         late_plan_requested = 1;
-        plan_complete = slave_mode;
+        plan_complete = slave_mode || bp.segs.count;
         accept_late_plan();
         assert(save_calls == eligible);
     }
@@ -171,6 +206,7 @@ int main(void) {
         accept_late_plan();
     assert(save_calls == 0 && late_plan_requested && bp.awaiting_plan);
     planner_running = 0;
+    plan_complete = 1;
     bp.cur_t = 123;
     accept_late_plan();
     assert(save_calls == 1 && !late_plan_requested && !bp.awaiting_plan);

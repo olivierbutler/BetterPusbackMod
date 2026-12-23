@@ -46,8 +46,8 @@ static struct {
     struct { bool required; } fast_brake_handoff;
     double cur_t, last_t, d_t, step_start_t, last_voice_t;
     pushback_step_t step;
-    bool awaiting_plan, reconnect, fast_brakes_relinquished;
-    int segs;
+    bool awaiting_plan, reconnect, fast_brakes_relinquished, preserve_rejected_legacy_route;
+    int segs, veh;
 } bp;
 typedef struct {
     int lift_type, lift_wall_loc;
@@ -137,6 +137,9 @@ static void msg_play(int message) { UNUSED(message); }
 static bool_t emergency_tow_is_active(void) { return false; }
 static void bp_emergency_tow_planner_notify(void) {}
 static bool_t late_plan_end_cond(void) { return plan_complete; }
+static bool_t bp_cam_is_running(void) { return false; }
+static bool_t route_geometry_feasible(void *veh, void *segs) { UNUSED(veh); UNUSED(segs); return true; }
+static const char *bp_route_infeasible_message(void) { return "infeasible"; }
 static void enable_replanning(void) {}
 static bool_t bp_legacy_routes(void) { return false; }
 static bool_t emergency_tow_allows_persistent_routes(void) { return true; }

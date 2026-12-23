@@ -185,6 +185,9 @@ void route_save(const list_t *segs);
 
 void route_load(geo_pos2_t start_pos, double start_hdg, list_t *segs);
 
+/* Read-only check against the route constructor's minimum turn radius. */
+bool_t route_geometry_feasible(const vehicle_t *veh, const list_t *segs);
+
 void route_save_legacy(const list_t *segs);
 
 void route_load_legacy(geo_pos2_t start_pos, double start_hdg, list_t *segs);
