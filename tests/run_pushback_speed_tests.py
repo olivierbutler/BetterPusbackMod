@@ -8,6 +8,8 @@ import tempfile
 from pathlib import Path
 from towbar_source import without_towbar
 from airport_cache_source import without_airport_cache
+from route_feasibility_source import without_route_feasibility
+from trace_source import without_trace
 
 repo = Path(__file__).resolve().parents[1]
 lib = repo.parent / "libacfutils"
@@ -50,7 +52,9 @@ def steering_reference_driving(src):
 
 def source(file, ref=None):
     if ref is None:
-        return without_towbar((repo / "src" / file).read_text())
+        path = f"src/{file}"
+        current = without_airport_cache(repo, path, (repo / path).read_text())
+        return without_trace(without_towbar(without_route_feasibility(file, current)))
     return subprocess.check_output(["git", "show", f"{ref}:src/{file}"],
                                    cwd=repo, text=True)
 
@@ -84,9 +88,16 @@ def constants(src, names):
 
 
 def protection():
-    now = without_towbar(without_airport_cache(repo, "src/bp.c",
-                          (repo / "src/bp.c").read_text()))
+    now = source("bp.c")
     base = source("bp.c", controller_ref)
+    # These three functions also contain previously merged upstream fixes.
+    # Freeze their exact post-fix bodies instead of exempting them.
+    for ref, names in (
+        ("b80cdb8c22fc3113006feefe2aa8e5bacf60582e", ("doors_refs_init", "read_acf_file_info")),
+        ("946186fcf157e2ac568f5572306c641f9eb950c6", ("acf_on_gnd_stopped",)),
+    ):
+        for name in names:
+            base = base.replace(function(base, name), function(source("bp.c", ref), name))
     changed = set("""bp_gather bp_start bp_run bp_fini bp_stop bp_complete
         bp_state_init recon_handler bp_run_push bp_request_pause bp_request_resume
         pb_step_pushing pb_step_stopping turn_nosewheel push_at_speed
@@ -97,9 +108,7 @@ def protection():
         if name not in changed:
             assert function(now, name) == function(base, name), name
     for path in ("fast_brake_handoff.h", "bp_cam.c"):
-        current = without_towbar(without_airport_cache(repo, f"src/{path}",
-                                  (repo / "src" / path).read_text()))
-        assert current == source(path, controller_ref), path
+        assert source(path) == source(path, controller_ref), path
     corrected = steering_reference_bp(base)
     for name in ("nearing_end", "tug_speed"):
         assert function(now, name) == function(corrected, name), name

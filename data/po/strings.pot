@@ -1670,3 +1670,7 @@ msgstr  ""
 #: src/xplane.c
 msgid   "Airport cache ready"
 msgstr  ""
+
+#: src/bp.c
+msgid   "Pushback route is too tight for the current steering limits. Please replan."
+msgstr  ""

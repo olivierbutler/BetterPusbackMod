@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <dirent.h>
+#include <map>
 #include <sys/stat.h>
 #include <vector>
 #include "pushback_speed.h"
@@ -48,8 +49,13 @@ static bool bp_interface_mode_uses_legacy_magic_squares(int) { return true; }
 static void main_intf_reposition() { repositions++; }
 static void conf_set_i(int *, const char *, int) { writes++; }
 static void conf_set_b(int *, const char *, bool) { writes++; }
-static std::string saved_tug;
-static bool has_tug;
+static std::map<std::string, std::string> saved_tugs;
+static std::string aircraft = "B738.acf";
+static void XPLMGetNthAircraftModel(int index, char *name, char *path) {
+    assert(index == 0);
+    std::strcpy(name, aircraft.c_str());
+    std::strcpy(path, aircraft.c_str());
+}
 static const char *bp_xpdir;
 static const char *bp_plugindir = "plugin";
 static char *mkpathname(const char *a, const char *b, const char *c,
@@ -67,15 +73,17 @@ static bool_t file_exists(const char *path, bool_t *isdir) {
     return true;
 }
 static void conf_set_str(int *, const char *key, const char *value) {
-    assert(std::strcmp(key, "tug_model") == 0);
-    has_tug = value != NULL;
-    saved_tug = value ? value : "";
+    assert(std::strncmp(key, "tug_model_", 10) == 0);
+    if (value != NULL)
+        saved_tugs[key] = value;
+    else
+        saved_tugs.erase(key);
     writes++;
 }
 static bool conf_get_str(int *, const char *key, const char **value) {
-    assert(std::strcmp(key, "tug_model") == 0);
-    if (!has_tug) return false;
-    *value = saved_tug.c_str();
+    const auto item = saved_tugs.find(key);
+    if (item == saved_tugs.end()) return false;
+    *value = item->second.c_str();
     return true;
 }
 static double saved_factor;
@@ -125,7 +133,9 @@ public:
     bool fast_ground_handling = true;
     int pushback_speed_selection = 0;
     std::string tug_model;
+    std::string tug_model_key;
     void SetVisible(bool visible) { assert(!visible); hides++; }
+    void RefreshTugModel(void);
     void SaveConfig(void);
 };
 static SettingsWindow window;
@@ -149,6 +159,9 @@ static void reset()
     pending_slave_valid = false;
     window.save_disabled = false;
     window.pushback_speed_selection = 0;
+    aircraft = "B738.acf";
+    saved_tugs.clear();
+    window.tug_model_key = current_tug_model_key();
     window.tug_model.clear();
 }
 
@@ -207,18 +220,65 @@ int main(int argc, char **argv)
             model != NULL && window.tug_model == model);
     }
     reset();
-    has_tug = true;
-    saved_tug = "Missing.tug";
+    saved_tugs[current_tug_model_key()] = "Missing.tug";
     window.tug_model = "AnotherTowbar.tug";
     bp_started = true;
     window.SaveConfig();
     assert(!writes && std::strcmp(bp_selected_tug_model(), "Missing.tug") == 0);
     bp_started = false;
-    saved_tug.clear();
+    saved_tugs[current_tug_model_key()].clear();
     assert(bp_selected_tug_model() == NULL);
     bp_conf = NULL;
     assert(bp_selected_tug_model() == NULL);
     bp_conf = &configuration;
+
+    // The old global choice cannot identify an aircraft. It must not be used.
+    reset();
+    saved_tugs["tug_model"] = "TEVY-Towbar.tug";
+    assert(bp_selected_tug_model() == NULL);
+    assert(current_tug_model_key() == "tug_model_B738_acf");
+    window.tug_model = "TEVY-Towbar.tug";
+    window.SaveConfig();
+    assert(std::strcmp(bp_selected_tug_model(), "TEVY-Towbar.tug") == 0);
+    assert(saved_tugs["tug_model"] == "TEVY-Towbar.tug");
+    aircraft = "B777-300 ER.acf";
+    assert(current_tug_model_key() == "tug_model_B777-300_ER_acf");
+    assert(bp_selected_tug_model() == NULL);
+
+    // A window left open during an aircraft change must not write stale edits.
+    window.tug_model = "StaleSelection.tug";
+    unsigned old_writes = writes;
+    window.SaveConfig();
+    assert(writes == old_writes + 3 && bp_selected_tug_model() == NULL);
+    window.RefreshTugModel();
+    assert(window.tug_model.empty());
+    window.tug_model = "Alpha.tug";
+    window.RefreshTugModel(); // No change of aircraft: preserve unsaved edit.
+    assert(window.tug_model == "Alpha.tug" && bp_selected_tug_model() == NULL);
+    window.SaveConfig();
+    assert(std::strcmp(bp_selected_tug_model(), "Alpha.tug") == 0);
+    SettingsWindow reopened;
+    reopened.RefreshTugModel();
+    assert(reopened.tug_model == "Alpha.tug");
+
+    aircraft = "B738.acf";
+    window.RefreshTugModel();
+    assert(window.tug_model == "TEVY-Towbar.tug");
+    window.tug_model.clear();
+    window.SaveConfig();
+    assert(bp_selected_tug_model() == NULL);
+    aircraft = "B777-300 ER.acf";
+    window.RefreshTugModel();
+    assert(window.tug_model == "Alpha.tug");
+    assert(std::strcmp(bp_selected_tug_model(), "Alpha.tug") == 0);
+    aircraft.clear();
+    window.RefreshTugModel();
+    assert(current_tug_model_key().empty() && window.tug_model.empty());
+    assert(bp_selected_tug_model() == NULL);
+    old_writes = writes;
+    window.SaveConfig();
+    assert(writes == old_writes + 3);
+    assert(saved_tugs.size() == 2 && saved_tugs["tug_model"] == "TEVY-Towbar.tug");
 
     for (unsigned mask = 1; mask < 4; mask++) {
         reset();

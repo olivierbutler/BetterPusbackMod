@@ -90,6 +90,7 @@ void bp_emergency_tow_planner_notify(void);
 void bp_emergency_tow_session_end_notify(bool_t completed);
 
 void bp_done_notify(void);
+void bp_planner_cancel_notify(void);
 
 const char *bp_get_lang(void);
 bool_t bp_coupling_active(void);

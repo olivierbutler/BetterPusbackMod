@@ -122,6 +122,7 @@ typedef struct {
     double start_hdg;    /* which way we were facing at start */
 
     list_t segs;
+    bool_t preserve_rejected_legacy_route;
     bool_t last_seg_is_back;
     double last_hdg;
 
@@ -194,6 +195,7 @@ bool_t bp_init(void);
 void bp_fini(void);
 
 bool_t bp_start(void);
+const char *bp_route_infeasible_message(void);
 
 bool_t bp_stop(void);
 

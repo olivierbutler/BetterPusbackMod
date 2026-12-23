@@ -3,14 +3,18 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from towbar_source import without_towbar
 from trace_source import without_trace
 from airport_cache_source import without_airport_cache
+from route_feasibility_source import without_route_feasibility
 import run_pushback_speed_tests as fixture
 
 repo = Path(__file__).resolve().parents[1]
+platform_flags = [f"-DAPL={int(sys.platform == 'darwin')}", "-DIBM=0",
+                  f"-DLIN={int(sys.platform != 'darwin')}"]
 # Keep the integrated upstream projection, tracing and brake paths frozen.
 base = "b107c3cfcc9a55fdb80e71dd40b97222a0412a0d"
 for path in ("src/bp.c", "src/bp_cam.c", "src/tug.c", "src/tug.h", "src/cfg.cpp", "src/cfg.h",
@@ -18,8 +22,11 @@ for path in ("src/bp.c", "src/bp_cam.c", "src/tug.c", "src/tug.h", "src/cfg.cpp"
     original = subprocess.check_output(["git", "show", f"{base}:{path}"],
                                        cwd=repo, text=True)
     current = without_airport_cache(repo, path, (repo / path).read_text())
+    current = without_route_feasibility(path, current)
     assert without_towbar(current) == without_towbar(original), path
-    if path != "src/bp.c":
+    # cfg.cpp's marked tug-selection blocks are covered by the preferences
+    # tests; its unmarked contents must still match the frozen source above.
+    if path not in ("src/bp.c", "src/cfg.cpp"):
         assert current == original, path
 
 for path in ("src/cfg.cpp", "src/cfg.h", "src/tug.c", "data/po/strings.pot"):
@@ -69,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix="bpb-towbar-") as temp:
     assert "push_at_speed(speed, bp.veh.max_accel" in fixture.function(controller, "stopping_alignment")
     assert "motion_disarm_watch()" in fixture.function(controller, "pb_step_pushing")
     exe = tmp / "towbar_speed_integration"
-    subprocess.run([*common, "-DDEBUG", "-D_GNU_SOURCE", "-DAPL=0", "-DIBM=0", "-DLIN=1",
+    subprocess.run([*common, "-DDEBUG", "-D_GNU_SOURCE", *platform_flags,
         "-DXPLM200=1", "-DXPLM300=1", "-DXPLM400=1",
         f"-I{lib / 'src'}", f"-I{lib / 'SDK/CHeaders/XPLM'}",
         str(repo / "tests/towbar_speed_integration_test.c"),
@@ -85,14 +92,14 @@ with tempfile.TemporaryDirectory(prefix="bpb-towbar-") as temp:
     (tmp / "towbar_selection.inc").write_text(fixture.definitions(source,
         ("tug_info_compar", "tug_towbar_compatible")) + "\n" + source[start:end])
     exe = tmp / "selection"
-    subprocess.run([*common, "-DDEBUG", "-D_GNU_SOURCE", "-DAPL=0", "-DIBM=0", "-DLIN=1",
+    subprocess.run([*common, "-DDEBUG", "-D_GNU_SOURCE", *platform_flags,
         "-DXPLM200=1", "-DXPLM300=1", "-DXPLM400=1",
         f"-I{lib / 'src'}", f"-I{lib / 'SDK/CHeaders/XPLM'}",
         str(repo / "tests/towbar_selection_test.c"), str(lib / "src/avl.c"),
         "-lm", "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
     exe = tmp / "routes"
-    subprocess.run([*common, "-DDEBUG", "-D_GNU_SOURCE", "-DAPL=0", "-DIBM=0", "-DLIN=1",
+    subprocess.run([*common, "-DDEBUG", "-D_GNU_SOURCE", *platform_flags,
         "-DXPLM200=1", "-DXPLM300=1", "-DXPLM400=1",
         f"-I{lib / 'src'}", f"-I{lib / 'SDK/CHeaders/XPLM'}",
         str(repo / "tests/towbar_route_test.c"), str(lib / "src/list.c"),

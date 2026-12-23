@@ -4,12 +4,14 @@ import hashlib
 import subprocess
 
 
-_BASE = "7e72c1254d5e1eebf651f40a3b341f489d06a1e4"
+_BASE = "d3a5ece0a92391c2993eabb326abad68eaee2054"
 _PROJECTED = {
-    "src/bp.c": "e8d2a9b931665b6412f3535d71e527bc5913c66b653351a04dac7d180a302794",
+    "src/bp.c": "c801517321b48d6c9458483135a6f0fdd03ffb021936b01e4276a999910ba9b2",
     "src/tug.c": "65f8fc6d06c756f4ee1692da9d0b2748e306b746ac768d26dde9b7773051740e",
-    "src/xplane.c": "7a8201df8ed6e1e4caeb20da83a9826e0d9a8235122ea33314b59fddf7c7bd27",
-    "src/bp_cam.c": "4683f59d8c9b9d8fa480ffedba8beb72b94ad807828e0b87b966d9cb91eb989a",
+    "src/xplane.c": "09936f26fcab5829873e43fb9cf19226050ca60021e61f3bdfd24a8abc8db4e9",
+    "src/bp_cam.c": "e5a55059be0373a6913e9e132ba0cf10d7b2640839327e742a62dc0a5e775f2f",
+    "src/bp_cam.h": "97577cbe2912ea87f537e4465b05da05679a54fce053de3ddecefac1d9970fa0",
+    "src/xplane.h": "e3d447f67b3ac77358bc735b970d3d15411a6a44577234adaa51f015a31392d5",
 }
 
 

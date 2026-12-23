@@ -61,6 +61,7 @@ bool_t bp_cam_start(void);
 
 bool_t bp_cam_stop(void);
 void bp_cam_cancel_for_disable(void);
+void bp_cam_cancel(void);
 
 bool_t bp_cam_is_running(void);
 
