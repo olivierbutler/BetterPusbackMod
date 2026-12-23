@@ -182,7 +182,7 @@
     ],
     [
       "    bool_t keep_legacy_plan = bp_legacy_routes() && !emergency &&\n        !bp_cam_is_running() && bp_num_segs() != 0;\n    late_plan_requested = B_TRUE;\n    (void)bp_cam_stop();\n\n    /* Retain a completed legacy pre-plan when its route policy is enabled. */\n    if (!keep_legacy_plan && bp_num_segs())\n",
-      "    bool_t keep_legacy_plan = bp_legacy_routes() && !emergency &&\n        !bp_cam_is_running() && bp_num_segs() != 0;\n    late_plan_requested = B_TRUE;\n    bp_cam_cancel();\n\n    /* Retain a completed legacy pre-plan when its route policy is enabled. */\n    if (!keep_legacy_plan && bp_num_segs())\n"
+      "    /*\n     * Retain a completed pre-plan (accepted, planner closed), whatever the\n     * route policy: an accepted \"use once\" route is not stored anywhere and\n     * would otherwise be lost when the tug is called first.\n     */\n    bool_t keep_legacy_plan = !emergency &&\n        !bp_cam_is_running() && bp_num_segs() != 0;\n    late_plan_requested = B_TRUE;\n    bp_cam_cancel();\n\n    if (!keep_legacy_plan && bp_num_segs())\n"
     ],
     [
       "\nvoid bp_done_notify(void)\n{\n    if (!slave_mode)\n    {\n        prefs_enable = B_TRUE;\n",

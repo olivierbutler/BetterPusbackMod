@@ -101,7 +101,8 @@ int main(void) {
         int emergency = !!(mask & 2);
         planner_running = !!(mask & 4);
         bp.segs.count = (mask & 8) ? 3 : 0;
-        int keep = classic_enabled && !emergency && !planner_running;
+        /* An accepted pre-plan is kept whatever the route policy. */
+        int keep = !emergency && !planner_running;
         call_tug(emergency);
         assert(bp.segs.count == (keep && (mask & 8) ? 3 : 0));
         assert(late_plan_requested && !planner_running);

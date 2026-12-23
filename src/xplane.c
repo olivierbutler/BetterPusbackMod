@@ -812,12 +812,16 @@ connect_first_begin(bool_t emergency)
             "and wing-walker rendering are disabled for this session");
     }
 
-    bool_t keep_legacy_plan = bp_legacy_routes() && !emergency &&
+    /*
+     * Retain a completed pre-plan (accepted, planner closed), whatever the
+     * route policy: an accepted "use once" route is not stored anywhere and
+     * would otherwise be lost when the tug is called first.
+     */
+    bool_t keep_legacy_plan = !emergency &&
         !bp_cam_is_running() && bp_num_segs() != 0;
     late_plan_requested = B_TRUE;
     bp_cam_cancel();
 
-    /* Retain a completed legacy pre-plan when its route policy is enabled. */
     if (!keep_legacy_plan && bp_num_segs())
         bp_delete_all_segs();
 
