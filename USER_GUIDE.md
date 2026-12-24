@@ -275,12 +275,29 @@ profile can have two independent route slots.
 If no unique published start is recognized, plan the route normally for the
 current operation. The panel and log explain why persistent saving is disabled.
 
-BetterPushback checks the active scenery order and the existence, size, and
-modification time of each active `apt.dat` when the plugin starts. If custom or
-global airport scenery has changed, its derived airport database is rebuilt
-automatically. Saved push-route slots are stored separately and are not removed
-by this rebuild. The first startup after a scenery change can therefore take
-longer than usual.
+BetterPushback prepares its airport and ramp catalog within the plugin during
+initialization on Windows, Linux and macOS. It checks the effective scenery
+order, active `apt.dat` and selected navigation inputs using file metadata.
+An unchanged compact cache is reused without reading APT or CIFP contents
+again. Cache reuse compares selected sources, file identities, sizes and
+modification times, not metadata-only change timestamps. Changed inputs are
+parsed and verified before the replacement cache is published. No separate
+cache executable is required. Pushback commands remain unavailable until the
+catalog is ready.
+
+Saved push-route slots are stored separately and are not removed by a cache
+rebuild. The new cache is under `Output/caches/BetterPushbackAirports.v2.cache`;
+the previous airport cache is not deleted or rewritten. Launching the same
+installation through an alias or its physical path uses the same physical
+cache root. If preparation fails, check `Log.txt` and use **Reload
+BetterPushback** to retry. **Rebuild airport cache** forces a fresh
+preparation while the plugin is idle. Both actions are unavailable during
+active pushback or route planning. The read-only dataref
+`bp/airport_cache_ready` is 1 only when the catalog and operational plugin
+are ready for use.
+
+If source contents are edited while preserving the source file identity
+and its size and modification time, use **Rebuild airport cache**.
 
 ## 6. Emergency Tow
 

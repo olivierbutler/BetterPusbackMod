@@ -229,6 +229,8 @@ BetterPushback registers these X-Plane commands:
 - `BetterPushback/preference`: Open the preference window.
 - `BetterPushback/reload`: Reload BetterPushback (disabled if pushback is running,
   the planner is open, or the preferences window is active).
+- `BetterPushback/rebuild_airport_cache`: Force a fresh airport catalog while
+  the plugin is idle. Readiness is available through `bp/airport_cache_ready`.
 - `BetterPushback/abort_push`: Abort pushback during coupled push.
 - `BetterPushback/manual_push_left`: Turn the tug left (manual push).
 - `BetterPushback/manual_push_right`: Turn the tug right (manual push).

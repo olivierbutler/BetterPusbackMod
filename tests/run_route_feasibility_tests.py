@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 import run_pushback_speed_tests as fixture
+from airport_cache_source import without_airport_cache
 from route_feasibility_source import DELTA, without_route_feasibility
 from manual_towbar_source import without_manual_towbar
 

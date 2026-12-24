@@ -26,7 +26,7 @@
 #include <XPLMUtilities.h>
 
 #include <acfutils/avl.h>
-#include <acfutils/airportdb.h>
+#include "airport_catalog.h"
 #include <acfutils/geom.h>
 #include <acfutils/list.h>
 
@@ -48,7 +48,7 @@ extern bool_t plan_complete; /* BP_DATAREF plan_complete */
 extern bool_t planner_open;  /* BP_DATAREF planner_open */
 extern char bp_tug_name[64];
 extern float bp_ground_crew_audio_volume ;
-extern airportdb_t *airportdb;
+extern bp_airport_catalog_t *airportdb;
 
 extern int bp_xp_ver, bp_xplm_ver;
 extern XPLMHostApplicationID bp_host_id;
@@ -96,6 +96,8 @@ const char *bp_get_lang(void);
 bool_t bp_coupling_active(void);
 
 void bp_sched_reload(void);
+void bp_cache_register_command(XPLMCommandRef, XPLMCommandCallback_f, int);
+void bp_cache_unregister_command(XPLMCommandRef, XPLMCommandCallback_f, int);
 
 bp_interface_mode_t bp_get_interface_mode(void);
 

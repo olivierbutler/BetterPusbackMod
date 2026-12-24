@@ -2764,6 +2764,12 @@ bp_cam_stop(void)
 }
 
 void
+bp_cam_cancel_for_disable(void)
+{
+    (void)bp_cam_close(B_FALSE);
+}
+
+void
 bp_cam_cancel(void)
 {
     if (bp_cam_close(B_FALSE))
