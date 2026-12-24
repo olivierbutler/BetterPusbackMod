@@ -3,7 +3,8 @@
 Run `python3 tests/run_manual_towbar_tests.py`. The tests compile only
 standalone host executables; neither X-Plane nor a plugin build is required.
 The production changes are confined to `src/bp.c` and
-`src/towbar_kinematics.h` and the upstream baseline is `d3a5ece`.
+`src/towbar_kinematics.h`. The source comparison uses `c06e2e5`, the
+upstream baseline after the airport-cache merge and before PR #91.
 
 ## Trace reproduction
 
