@@ -39,7 +39,7 @@ typedef struct {
     bool_t have_final;
     bool_t have_count;
     unsigned slot;
-    char airport[AIRPORTDB_IDENT_LEN];
+    char airport[8];
     char ramp[32];
     geo_pos2_t anchor_geo;
     double anchor_hdg;
@@ -129,19 +129,67 @@ gate_route_context_reset(gate_route_context_t *context)
     context->main_z = NAN;
 }
 
+typedef struct {
+    bp_airport_catalog_t *db;
+    vect3_t live_ecef;
+    vect2_t live_nosewheel_local;
+    double live_heading;
+    const char *aircraft;
+    double wheelbase, nw_z, main_z;
+    gate_route_context_t candidate;
+    double candidate_distance, candidate_heading;
+    unsigned matches;
+    bool_t failed;
+} gate_search_t;
+
+static void
+consider_published_start(const bp_airport_view_t *airport, void *user)
+{
+    gate_search_t *search = user;
+    if (search->failed)
+        return;
+    for (uint32_t i = 0; i < airport->ramp_count; i++) {
+        bp_ramp_view_t ramp;
+        if (!bp_airport_catalog_get_ramp(search->db,
+            airport->first_ramp + i, &ramp)) {
+            search->failed = B_TRUE;
+            return;
+        }
+        vect3_t ramp_ecef = geo2ecef_mtr(GEO_POS3(ramp.lat,
+            ramp.lon, 0), &wgs84);
+        double distance = vect3_dist(search->live_ecef, ramp_ecef);
+        double heading = gate_route_heading_delta(ramp.heading,
+            search->live_heading);
+        if (!gate_route_start_pose_matches(distance, heading))
+            continue;
+        search->matches++;
+        gate_route_context_t *candidate = &search->candidate;
+        candidate->recognized = B_TRUE;
+        strlcpy(candidate->airport,
+            airport->icao[0] != '\0' ? airport->icao : airport->ident,
+            sizeof(candidate->airport));
+        strlcpy(candidate->ramp, ramp.name, sizeof(candidate->ramp));
+        candidate->anchor_geo = GEO_POS2(ramp.lat, ramp.lon);
+        candidate->anchor_hdg = ramp.heading;
+        candidate->anchor_local = search->live_nosewheel_local;
+        candidate->frame_hdg = search->live_heading;
+        strlcpy(candidate->aircraft, search->aircraft,
+            sizeof(candidate->aircraft));
+        candidate->wheelbase = search->wheelbase;
+        candidate->nw_z = search->nw_z;
+        candidate->main_z = search->main_z;
+        search->candidate_distance = distance;
+        search->candidate_heading = heading;
+    }
+}
+
 bool_t
-gate_route_find_published_start(airportdb_t *db,
+gate_route_find_published_start(bp_airport_catalog_t *db,
     geo_pos2_t live_nosewheel_geo, vect2_t live_nosewheel_local,
     double live_heading, const char *aircraft, double wheelbase,
     double nw_z, double main_z, gate_route_context_t *context,
     double *match_distance, double *match_heading)
 {
-    vect3_t live_ecef;
-    list_t *airports;
-    gate_route_context_t candidate;
-    double candidate_distance = NAN, candidate_heading = NAN;
-    unsigned matches = 0;
-
     ASSERT(context != NULL);
     gate_route_context_reset(context);
     if (match_distance != NULL)
@@ -155,54 +203,27 @@ gate_route_find_published_start(airportdb_t *db,
         return B_FALSE;
     }
 
-    gate_route_context_reset(&candidate);
-    live_ecef = geo2ecef_mtr(GEO_POS3(live_nosewheel_geo.lat,
-        live_nosewheel_geo.lon, 0), &wgs84);
-    load_nearest_airport_tiles(db, live_nosewheel_geo);
-    airports = find_nearest_airports(db, live_nosewheel_geo);
-
-    for (airport_t *airport = list_head(airports); airport != NULL;
-         airport = list_next(airports, airport)) {
-        for (ramp_start_t *ramp = avl_first(&airport->ramp_starts);
-             ramp != NULL; ramp = AVL_NEXT(&airport->ramp_starts, ramp)) {
-            vect3_t ramp_ecef = geo2ecef_mtr(GEO_POS3(ramp->pos.lat,
-                ramp->pos.lon, 0), &wgs84);
-            double distance = vect3_dist(live_ecef, ramp_ecef);
-            double heading = gate_route_heading_delta(ramp->hdgt,
-                live_heading);
-
-            if (!gate_route_start_pose_matches(distance, heading))
-                continue;
-            matches++;
-            candidate.recognized = B_TRUE;
-            strlcpy(candidate.airport,
-                airport->icao[0] != '\0' ? airport->icao : airport->ident,
-                sizeof(candidate.airport));
-            strlcpy(candidate.ramp, ramp->name, sizeof(candidate.ramp));
-            candidate.anchor_geo = ramp->pos;
-            candidate.anchor_hdg = ramp->hdgt;
-            candidate.anchor_local = live_nosewheel_local;
-            candidate.frame_hdg = live_heading;
-            strlcpy(candidate.aircraft, aircraft,
-                sizeof(candidate.aircraft));
-            candidate.wheelbase = wheelbase;
-            candidate.nw_z = nw_z;
-            candidate.main_z = main_z;
-            candidate_distance = distance;
-            candidate_heading = heading;
-        }
-    }
-
-    free_nearest_airport_list(airports);
-    unload_distant_airport_tiles(db, NULL_GEO_POS2);
-    if (matches != 1)
+    gate_search_t search = {
+        .db = db,
+        .live_ecef = geo2ecef_mtr(GEO_POS3(live_nosewheel_geo.lat,
+            live_nosewheel_geo.lon, 0), &wgs84),
+        .live_nosewheel_local = live_nosewheel_local,
+        .live_heading = live_heading,
+        .aircraft = aircraft,
+        .wheelbase = wheelbase, .nw_z = nw_z, .main_z = main_z,
+        .candidate_distance = NAN, .candidate_heading = NAN
+    };
+    gate_route_context_reset(&search.candidate);
+    if (!bp_airport_catalog_visit_near(db, live_nosewheel_geo.lat,
+        live_nosewheel_geo.lon, consider_published_start, &search) ||
+        search.failed || search.matches != 1)
         return B_FALSE;
 
-    *context = candidate;
+    *context = search.candidate;
     if (match_distance != NULL)
-        *match_distance = candidate_distance;
+        *match_distance = search.candidate_distance;
     if (match_heading != NULL)
-        *match_heading = candidate_heading;
+        *match_heading = search.candidate_heading;
     return B_TRUE;
 }
 

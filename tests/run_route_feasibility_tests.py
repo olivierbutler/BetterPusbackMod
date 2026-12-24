@@ -8,7 +8,9 @@ import sys
 import tempfile
 
 import run_pushback_speed_tests as fixture
+from airport_cache_source import without_airport_cache
 from route_feasibility_source import DELTA, without_route_feasibility
+from manual_towbar_source import without_manual_towbar
 
 repo = Path(__file__).resolve().parents[1]
 lib = repo.parent / 'libacfutils'
@@ -19,7 +21,8 @@ xplane = (repo / 'src/xplane.c').read_text()
 for name in DELTA:
     before = subprocess.check_output(['git', 'show',
         f'543cecd8fc60ba2babdafe6af788e2a20078c535:src/{name}'], cwd=repo, text=True)
-    assert without_route_feasibility(name, (repo / 'src' / name).read_text()) == before, name
+    assert without_route_feasibility(name,
+        without_manual_towbar(name, (repo / 'src' / name).read_text())) == before, name
 message = re.search(r'const char \*\nbp_route_infeasible_message\(void\) \{[^}]+\}', controller).group()
 close = fixture.function(camera, 'bp_cam_close')
 guard = close[close.index('    /* Reject acceptance'):close.index('    if (bp_floop_nightlamp')]

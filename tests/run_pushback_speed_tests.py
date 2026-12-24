@@ -7,7 +7,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 from towbar_source import without_towbar
+from airport_cache_source import without_airport_cache
 from route_feasibility_source import without_route_feasibility
+from manual_towbar_source import without_manual_towbar
 
 repo = Path(__file__).resolve().parents[1]
 lib = repo.parent / "libacfutils"
@@ -50,7 +52,8 @@ def steering_reference_driving(src):
 
 def source(file, ref=None):
     if ref is None:
-        return without_towbar(without_route_feasibility(file, (repo / "src" / file).read_text()))
+        return without_towbar(without_route_feasibility(file,
+            without_manual_towbar(file, (repo / "src" / file).read_text())))
     return subprocess.check_output(["git", "show", f"{ref}:src/{file}"],
                                    cwd=repo, text=True)
 
@@ -84,7 +87,16 @@ def constants(src, names):
 
 
 def protection():
-    now, base = source("bp.c"), source("bp.c", controller_ref)
+    now = source("bp.c")
+    base = source("bp.c", controller_ref)
+    # These three functions also contain previously merged upstream fixes.
+    # Freeze their exact post-fix bodies instead of exempting them.
+    for ref, names in (
+        ("b80cdb8c22fc3113006feefe2aa8e5bacf60582e", ("doors_refs_init", "read_acf_file_info")),
+        ("946186fcf157e2ac568f5572306c641f9eb950c6", ("acf_on_gnd_stopped",)),
+    ):
+        for name in names:
+            base = base.replace(function(base, name), function(source("bp.c", ref), name))
     changed = set("""bp_gather bp_start bp_run bp_fini bp_stop bp_complete
         bp_state_init recon_handler bp_run_push bp_request_pause bp_request_resume
         pb_step_pushing pb_step_stopping turn_nosewheel push_at_speed

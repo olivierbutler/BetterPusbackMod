@@ -2043,20 +2043,33 @@ acf_is_compatible(void) {
     return (B_TRUE);
 }
 
+typedef struct {
+    vect3_t pos_ecef;
+    char *icao;
+    double min_dist;
+} nearest_airport_search_t;
+
+static void
+consider_nearest_airport(const bp_airport_view_t *arpt, void *user)
+{
+    nearest_airport_search_t *search = user;
+    vect3_t ecef = geo2ecef_ft(GEO_POS3(arpt->lat, arpt->lon,
+        arpt->elev_ft), &wgs84);
+    double dist = vect3_dist(ecef, search->pos_ecef);
+    if (dist < search->min_dist) {
+        strlcpy(search->icao, arpt->icao, sizeof(arpt->icao));
+        search->min_dist = dist;
+    }
+}
+
 /*
  * Locates the airport nearest to the supplied location, but which is also
- * within 10km (MAX_ARPT_DIST). If a suitable airport is found, its ICAO
+ * within the catalog's legacy 8 NM search range. If an airport is found, its ICAO
  * code is placed in the return argument `icao' and the function returns
  * B_TRUE. Otherwise the output is cleared and B_FALSE is returned.
  */
 bool_t
 find_nearest_airport_at(double latitude, double longitude, char icao[8]) {
-    geo_pos2_t my_pos;
-    vect3_t my_pos_ecef;
-    list_t *list;
-    airport_t *arpt;
-    double min_dist = 1e10;
-
     if (icao == NULL)
         return (B_FALSE);
     *icao = 0;
@@ -2066,23 +2079,14 @@ find_nearest_airport_at(double latitude, double longitude, char icao[8]) {
         return (B_FALSE);
     }
 
-    my_pos = GEO_POS2(latitude, longitude);
-    my_pos_ecef = geo2ecef_mtr(GEO_POS3(my_pos.lat, my_pos.lon, 0),
-        &wgs84);
-
-    load_nearest_airport_tiles(airportdb, my_pos);
-    list = find_nearest_airports(airportdb, my_pos);
-
-    for (arpt = list_head(list); arpt != NULL;
-         arpt = list_next(list, arpt)) {
-        double dist = vect3_dist(arpt->ecef, my_pos_ecef);
-        if (dist < min_dist) {
-            strlcpy(icao, arpt->icao, sizeof(arpt->icao));
-            min_dist = dist;
-        }
-    }
-    free_nearest_airport_list(list);
-    unload_distant_airport_tiles(airportdb, NULL_GEO_POS2);
+    nearest_airport_search_t search = {
+        .pos_ecef = geo2ecef_mtr(GEO_POS3(latitude, longitude, 0), &wgs84),
+        .icao = icao,
+        .min_dist = 1e10
+    };
+    if (!bp_airport_catalog_visit_near(airportdb, latitude, longitude,
+        consider_nearest_airport, &search))
+        *icao = 0;
 
     return (*icao != 0);
 }
@@ -2191,6 +2195,16 @@ is_towbar(void)
     return bp_ls.tug != NULL && bp_ls.tug->info->lift_type == LIFT_TOWBAR;
 }
 
+static bool_t
+towbar_manual_begin(void)
+{
+    if (!is_towbar() || !bp_ls.tug->bar.attached)
+        return B_FALSE;
+    bp_ls.tug->bar.manual = true;
+    bp_ls.tug->bar.path_active = false;
+    return B_TRUE;
+}
+
 static double
 towbar_short_approach(double original)
 {
@@ -2228,6 +2242,8 @@ towbar_update(vect2_t pos, double hdg, bool_t pos_only)
     if (!isfinite(pos.x) || !isfinite(pos.y) || !isfinite(hdg))
         return;
     if (!pos_only && !slave_mode) {
+        if (bp.step == PB_STEP_STARTING && push_manual.active)
+            towbar_manual_begin();
         bp_bar_state_t old = *s;
         s->sample_valid = true;
         vect2_t old_dir = hdg2dir(bp.last_pos.hdg);
@@ -2241,12 +2257,12 @@ towbar_update(vect2_t pos, double hdg, bool_t pos_only)
         if (moving && bp_coupling_active())
             motion_fault("Towbar pushback stopped: shared cockpit connected");
         if (moving && !motion.reanchor && !motion.fault &&
-            !bp_bar_advance(s, bp_bar_span(&tug->info->bar, s->pitch),
+            !bp_bar_advance_mode(s, bp_bar_span(&tug->info->bar, s->pitch),
                 tug->info->rear_z - tug->info->bar.hitch_z,
                 bp.veh.wheelbase, tug->veh.wheelbase,
                 BP_BAR_RAD(fmin(bp.veh.max_steer, 80)),
                 BP_BAR_RAD(tug->veh.max_steer), BP_BAR_RAD(tug->info->bar.max_yaw),
-                v, lateral, BP_BAR_RAD(bp.d_pos.hdg), bp.d_t)) {
+                v, lateral, BP_BAR_RAD(bp.d_pos.hdg), bp.d_t, s->manual)) {
             s->sample_valid = false;
             motion_fault("Towbar pushback stopped: articulation limit or invalid motion");
         }
@@ -3276,9 +3292,9 @@ bp_init(void) {
 
     fdr_find(&drs.joystick, "sim/joystick/joy_mapped_axis_value");
 
-    XPLMRegisterCommandHandler(disco_cmd, disco_handler, 1, NULL);
-    XPLMRegisterCommandHandler(clear_ack_cmd, clear_ack_handler, 1, NULL);
-    XPLMRegisterCommandHandler(recon_cmd, recon_handler, 1, NULL);
+    bp_cache_register_command(disco_cmd, disco_handler, 1);
+    bp_cache_register_command(clear_ack_cmd, clear_ack_handler, 1);
+    bp_cache_register_command(recon_cmd, recon_handler, 1);
 
     /*
      * We do this check before attempting to read gear info, because
@@ -3330,9 +3346,9 @@ bp_init(void) {
     nw_reset_basis();
     nw_fault(BP_NW_INITIALIZATION_FAILED);
     nw_publish();
-    XPLMUnregisterCommandHandler(disco_cmd, disco_handler, 1, NULL);
-    XPLMUnregisterCommandHandler(clear_ack_cmd, clear_ack_handler, 1, NULL);
-    XPLMUnregisterCommandHandler(recon_cmd, recon_handler, 1, NULL);
+    bp_cache_unregister_command(disco_cmd, disco_handler, 1);
+    bp_cache_unregister_command(clear_ack_cmd, clear_ack_handler, 1);
+    bp_cache_unregister_command(recon_cmd, recon_handler, 1);
     msg_fini();
     if (bp_interface_mode_uses_legacy_magic_squares(
         bp_get_interface_mode())) {
@@ -3527,6 +3543,10 @@ bp_stop(void) {
         return (B_FALSE);
 
     nw_end_requested();
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar() && bp_ls.tug->bar.manual)
+        motion.stop_requested = B_TRUE;
+/* BP_TOWBAR_END */
     if (motion.fault) {
         motion.stop_requested = B_TRUE;
         return (B_TRUE);
@@ -3546,7 +3566,7 @@ bp_stop(void) {
 /* BP_TOWBAR_BEGIN */
     if (is_towbar() && fabs(bp.cur_pos.spd) < SPEED_COMPLETE_THRESH &&
         (bp.pause_requested || bp.reverse_t != 0 || bp.light_warn ||
-        motion_pilot_interrupt()))
+        motion_pilot_interrupt() || (bp_ls.tug->bar.manual && push_manual.pause)))
         bp.stop_from_pause_hold = B_TRUE;
 /* BP_TOWBAR_END */
     if (bp.stop_from_pause_hold) {
@@ -3599,11 +3619,11 @@ bp_fini(void) {
         bp_floop = NULL;
     }
 
-    XPLMUnregisterCommandHandler(disco_cmd, disco_handler, 1, NULL);
-    XPLMUnregisterCommandHandler(recon_cmd, recon_handler, 1, NULL);
+    bp_cache_unregister_command(disco_cmd, disco_handler, 1);
+    bp_cache_unregister_command(recon_cmd, recon_handler, 1);
 
     msg_fini();
-    XPLMUnregisterCommandHandler(clear_ack_cmd, clear_ack_handler, 1, NULL);
+    bp_cache_unregister_command(clear_ack_cmd, clear_ack_handler, 1);
     bp_complete();
 
     /* segs have been released in bp_complete */
@@ -3878,6 +3898,10 @@ bp_run_push(bool_t hold_requested) {
         return bp_run_push_manual();
     }
 
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar() && list_head(&bp.segs) != NULL)
+        bp_ls.tug->bar.manual = false;
+/* BP_TOWBAR_END */
     if (hold_requested && bp.pause_hold) {
         /*
          * The route and steering command are intentionally frozen after the
@@ -4057,6 +4081,9 @@ bp_run_push_manual(void) {
     double speed = 0;
     float angle = 0;
 
+/* BP_TOWBAR_BEGIN */
+    bool_t manual_towbar = towbar_manual_begin();
+/* BP_TOWBAR_END */
     /* Pilot pressed brake pedals or set parking brake or manual pause, stop */
     if (dr_getf(&drs.lbrake) >= BRAKE_PEDAL_THRESH ||
         dr_getf(&drs.rbrake) >= BRAKE_PEDAL_THRESH ||
@@ -4086,16 +4113,34 @@ bp_run_push_manual(void) {
 
 
     if (push_manual.with_yoke) { 
+/* BP_TOWBAR_BEGIN */
+        if (manual_towbar) {
+            if (dr_getvf32(&drs.joystick, &angle, 2, 1) != 1 ||
+                !isfinite(angle))
+                goto invalid_manual_input;
+        } else
+/* BP_TOWBAR_END */
         dr_getvf32(&drs.joystick, &angle, 2, 1);
     } else {
         angle = push_manual.angle/100.0;
     }
     angle *= bp.veh.max_steer;
+/* BP_TOWBAR_BEGIN */
+    if (manual_towbar && !isfinite(angle))
+        goto invalid_manual_input;
+/* BP_TOWBAR_END */
     bp_telem.route_steer_cmd_deg = angle;
 
 
     if (push_manual.with_yoke) {
         float speed_;
+/* BP_TOWBAR_BEGIN */
+        if (manual_towbar) {
+            if (dr_getvf32(&drs.joystick, &speed_, 1, 1) != 1 ||
+                !isfinite(speed_))
+                goto invalid_manual_input;
+        } else
+/* BP_TOWBAR_END */
         dr_getvf32(&drs.joystick, &speed_, 1, 1);
         // pushing the yoke forward as accelerator
         // dr is negative when pushin forward
@@ -4108,6 +4153,10 @@ bp_run_push_manual(void) {
         //without yoke, always at "full" speed
         speed = bp.veh.max_fwd_spd;
     }
+/* BP_TOWBAR_BEGIN */
+    if (manual_towbar && !isfinite(speed))
+        goto invalid_manual_input;
+/* BP_TOWBAR_END */
 
     if (!push_manual.forward_direction){
         speed = -speed; 
@@ -4132,10 +4181,25 @@ bp_run_push_manual(void) {
     push_at_speed(speed, bp.veh.max_accel, B_TRUE, false);
 
     return (push_manual.active);
+/* BP_TOWBAR_BEGIN */
+invalid_manual_input:
+    turn_nosewheel(0);
+    motion_fault("Towbar pushback stopped: articulation limit or invalid motion");
+    push_at_speed(0, bp.veh.max_accel, B_TRUE, B_TRUE);
+    return (push_manual.active);
+/* BP_TOWBAR_END */
 }
 
 
 void manual_bp_start() {
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar() && bp_ls.tug->bar.manual && !motion.fault &&
+        bp.step < PB_STEP_STOPPING) {
+        /* A new accepted manual start supersedes a pending Stop. */
+        motion.stop_requested = B_FALSE;
+        bp.stop_from_pause_hold = B_FALSE;
+    }
+/* BP_TOWBAR_END */
     push_manual.active = true;
     push_manual.requested = false;
     push_manual.pause = false;
@@ -4151,6 +4215,10 @@ void manual_bp_request(bool_t with_yoke) {
 }
 
 void manual_bp_stop(void) {
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar() && bp_ls.tug->bar.manual)
+        bp_ls.tug->bar.request = 0;
+/* BP_TOWBAR_END */
     push_manual.active = false;
     push_manual.requested = false;
 }
@@ -4718,6 +4786,7 @@ pb_step_grab(void) {
             s->sample_valid = true;
             s->stopping = false;
             s->path_active = false;
+            s->manual = false;
             if (bp.reconnect) {
                 bp.fast_brakes_relinquished = B_FALSE;
                 bp_fast_brake_handoff_reset(&bp.fast_brake_handoff, B_TRUE);
@@ -4927,6 +4996,10 @@ pb_step_connected(void) {
             msg_play(MSG_START_PB);
         }
 
+/* BP_TOWBAR_BEGIN */
+        if (!slave_mode && push_manual.active)
+            towbar_manual_begin();
+/* BP_TOWBAR_END */
         bp.step++;
         bp.step_start_t = bp.cur_t;
         bp.last_voice_t = bp.cur_t;
@@ -5167,6 +5240,10 @@ static void
 pb_step_stopped(void) {
     bool_t parking_brake_set;
 
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar())
+        bp_ls.tug->bar.manual = false;
+/* BP_TOWBAR_END */
     if (!slave_mode) {
         turn_nosewheel(0);
         push_at_speed(0, bp.veh.max_accel, B_FALSE, B_FALSE);
@@ -5305,6 +5382,7 @@ pb_step_ungrabbing(void) {
             artificial_delay(PB_CRADLE_DELAY + STATE_TRANS_DELAY);
         if (complete) {
             bp_ls.tug->bar.attached = false;
+            bp_ls.tug->bar.manual = false;
             bp_ls.tug->bar.release_b = bp_ls.tug->bar.b;
             bp_ls.tug->bar.release_pitch = bp_ls.tug->bar.pitch;
             tug_set_cradle_beeper_on(bp_ls.tug, B_FALSE);
@@ -5470,6 +5548,8 @@ recon_handler(XPLMCommandRef cmd, XPLMCommandPhase phase, void *refcon) {
     bp_fast_brake_handoff_reset(&bp.fast_brake_handoff, B_TRUE);
 /* BP_TOWBAR_BEGIN */
     }
+    else
+        bp_ls.tug->bar.manual = false;
 /* BP_TOWBAR_END */
     bp.step = PB_STEP_GRABBING;
     bp.step_start_t = bp.cur_t;
@@ -6594,6 +6674,14 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
             break;
         case PB_STEP_STARTING:
             bp_hint_status_str = _("Push-back started");
+/* BP_TOWBAR_BEGIN */
+            if (!slave_mode && push_manual.active)
+                towbar_manual_begin();
+            if (is_towbar() && bp_ls.tug->bar.manual && motion.fault) {
+                motion_fault_hold();
+                break;
+            }
+/* BP_TOWBAR_END */
             acf_plg_debut();
             if (!slave_mode) {
                 dr_seti(&drs.override_steer, 1);

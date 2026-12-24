@@ -87,6 +87,7 @@ file(GLOB ICONV_PREFIX "${LIBACFUTILS}/libiconv/libiconv-${PLAT_LONG}")
 file(GLOB CURL_PREFIX "${LIBACFUTILS}/curl/libcurl-${PLAT_LONG}")
 
 file(GLOB SRC *.cpp *.c  "imgui/*.cpp" "imgui/misc/cpp/*.cpp"  "imgui/misc/freetype/*.cpp"   "ImgWindow/*.cpp")
+list(REMOVE_ITEM SRC "${CMAKE_CURRENT_SOURCE_DIR}/airport_cache_manifest.c")
 file(GLOB HDR "*.h" "imgui/*.h" "imgui/misc/cpp/*.h" "imgui/misc/freetype/*.h"  "ImgWindow/*.h"  "Font/*.h")
 
 set(ALL_SRC ${SRC} ${HDR})
@@ -146,7 +147,8 @@ add_definitions(-DXPLM200=1 -DXPLM210=1 -DXPLM300=1 -DXPLM301=1 -DXPLM303=1 -DXP
 if(APPLE)
 	add_definitions(-DAPL=1 -DIBM=0 -DLIN=0)
 elseif(WIN32)
-	add_definitions(-DAPL=0 -DIBM=1 -DLIN=0 -D_WIN32_WINNT=0x0600)
+	add_definitions(-DAPL=0 -DIBM=1 -DLIN=0)
+	target_compile_definitions(bp PRIVATE _WIN32_WINNT=0x0602)
 else()
 	add_definitions(-DAPL=0 -DIBM=0 -DLIN=1)
 endif()
@@ -249,6 +251,18 @@ target_link_libraries(bp
 
 find_package(Threads REQUIRED)
 target_link_libraries(bp Threads::Threads)
+
+# The static airport catalog runs in the plugin on all platforms.
+set(BP_AIRPORT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/airport_catalog")
+target_sources(bp PRIVATE
+    "${BP_AIRPORT_DIR}/cache_store.cpp"
+    "${BP_AIRPORT_DIR}/source_io.cpp"
+    "${BP_AIRPORT_DIR}/input_plan.cpp"
+    "${BP_AIRPORT_DIR}/apt_parser.cpp"
+    "${BP_AIRPORT_DIR}/cifp_facts.cpp")
+if(CMAKE_DL_LIBS)
+    target_link_libraries(bp ${CMAKE_DL_LIBS})
+endif()
 
 set(BP_TRACE_FINGERPRINT "")
 foreach(trace_source bp.c driving.c xplane.c trace.cpp trace.h)
