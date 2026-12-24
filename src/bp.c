@@ -2042,20 +2042,33 @@ acf_is_compatible(void) {
     return (B_TRUE);
 }
 
+typedef struct {
+    vect3_t pos_ecef;
+    char *icao;
+    double min_dist;
+} nearest_airport_search_t;
+
+static void
+consider_nearest_airport(const bp_airport_view_t *arpt, void *user)
+{
+    nearest_airport_search_t *search = user;
+    vect3_t ecef = geo2ecef_ft(GEO_POS3(arpt->lat, arpt->lon,
+        arpt->elev_ft), &wgs84);
+    double dist = vect3_dist(ecef, search->pos_ecef);
+    if (dist < search->min_dist) {
+        strlcpy(search->icao, arpt->icao, sizeof(arpt->icao));
+        search->min_dist = dist;
+    }
+}
+
 /*
  * Locates the airport nearest to the supplied location, but which is also
- * within 10km (MAX_ARPT_DIST). If a suitable airport is found, its ICAO
+ * within the catalog's legacy 8 NM search range. If an airport is found, its ICAO
  * code is placed in the return argument `icao' and the function returns
  * B_TRUE. Otherwise the output is cleared and B_FALSE is returned.
  */
 bool_t
 find_nearest_airport_at(double latitude, double longitude, char icao[8]) {
-    geo_pos2_t my_pos;
-    vect3_t my_pos_ecef;
-    list_t *list;
-    airport_t *arpt;
-    double min_dist = 1e10;
-
     if (icao == NULL)
         return (B_FALSE);
     *icao = 0;
@@ -2065,23 +2078,14 @@ find_nearest_airport_at(double latitude, double longitude, char icao[8]) {
         return (B_FALSE);
     }
 
-    my_pos = GEO_POS2(latitude, longitude);
-    my_pos_ecef = geo2ecef_mtr(GEO_POS3(my_pos.lat, my_pos.lon, 0),
-        &wgs84);
-
-    load_nearest_airport_tiles(airportdb, my_pos);
-    list = find_nearest_airports(airportdb, my_pos);
-
-    for (arpt = list_head(list); arpt != NULL;
-         arpt = list_next(list, arpt)) {
-        double dist = vect3_dist(arpt->ecef, my_pos_ecef);
-        if (dist < min_dist) {
-            strlcpy(icao, arpt->icao, sizeof(arpt->icao));
-            min_dist = dist;
-        }
-    }
-    free_nearest_airport_list(list);
-    unload_distant_airport_tiles(airportdb, NULL_GEO_POS2);
+    nearest_airport_search_t search = {
+        .pos_ecef = geo2ecef_mtr(GEO_POS3(latitude, longitude, 0), &wgs84),
+        .icao = icao,
+        .min_dist = 1e10
+    };
+    if (!bp_airport_catalog_visit_near(airportdb, latitude, longitude,
+        consider_nearest_airport, &search))
+        *icao = 0;
 
     return (*icao != 0);
 }
@@ -3275,9 +3279,9 @@ bp_init(void) {
 
     fdr_find(&drs.joystick, "sim/joystick/joy_mapped_axis_value");
 
-    XPLMRegisterCommandHandler(disco_cmd, disco_handler, 1, NULL);
-    XPLMRegisterCommandHandler(clear_ack_cmd, clear_ack_handler, 1, NULL);
-    XPLMRegisterCommandHandler(recon_cmd, recon_handler, 1, NULL);
+    bp_cache_register_command(disco_cmd, disco_handler, 1);
+    bp_cache_register_command(clear_ack_cmd, clear_ack_handler, 1);
+    bp_cache_register_command(recon_cmd, recon_handler, 1);
 
     /*
      * We do this check before attempting to read gear info, because
@@ -3329,9 +3333,9 @@ bp_init(void) {
     nw_reset_basis();
     nw_fault(BP_NW_INITIALIZATION_FAILED);
     nw_publish();
-    XPLMUnregisterCommandHandler(disco_cmd, disco_handler, 1, NULL);
-    XPLMUnregisterCommandHandler(clear_ack_cmd, clear_ack_handler, 1, NULL);
-    XPLMUnregisterCommandHandler(recon_cmd, recon_handler, 1, NULL);
+    bp_cache_unregister_command(disco_cmd, disco_handler, 1);
+    bp_cache_unregister_command(clear_ack_cmd, clear_ack_handler, 1);
+    bp_cache_unregister_command(recon_cmd, recon_handler, 1);
     msg_fini();
     if (bp_interface_mode_uses_legacy_magic_squares(
         bp_get_interface_mode())) {
@@ -3598,11 +3602,11 @@ bp_fini(void) {
         bp_floop = NULL;
     }
 
-    XPLMUnregisterCommandHandler(disco_cmd, disco_handler, 1, NULL);
-    XPLMUnregisterCommandHandler(recon_cmd, recon_handler, 1, NULL);
+    bp_cache_unregister_command(disco_cmd, disco_handler, 1);
+    bp_cache_unregister_command(recon_cmd, recon_handler, 1);
 
     msg_fini();
-    XPLMUnregisterCommandHandler(clear_ack_cmd, clear_ack_handler, 1, NULL);
+    bp_cache_unregister_command(clear_ack_cmd, clear_ack_handler, 1);
     bp_complete();
 
     /* segs have been released in bp_complete */
