@@ -171,7 +171,9 @@ static void test_held_pedals_then_release_successful_cleanup(void)
         brakes_set(B_TRUE);
         unsigned held_writes = brake_writes;
         bp.step = PB_STEP_STOPPED;
+        tug.bar.manual = type == LIFT_TOWBAR;
         pb_step_stopped();
+        assert(!tug.bar.manual);
         assert(bp.fast_brakes_relinquished && brake_writes == held_writes);
         for (int frame = 0; frame < 100; frame++) {
             pilot_frame(0.632, 0.632);
@@ -377,12 +379,14 @@ static void test_mode_matrix_and_original_cradle_timing(void)
                 for (int ignore = 0; ignore <= 1; ignore++) {
                     for (int required = 0; required <= 1; required++) {
                         reset_test(fast_mode, slave, ignore, type);
+                        tug.bar.manual = type == LIFT_TOWBAR;
                         pb_enter_ungrabbing(required);
                         bp.cur_t = 23;
                         pb_step_ungrabbing();
                         bool guarded = fast_mode && !slave && !ignore && required;
                         assert(bp.step == (guarded ? PB_STEP_UNGRABBING :
                             PB_STEP_WAITING4OK2DISCO));
+                        assert(tug.bar.manual == (type == LIFT_TOWBAR && guarded));
                         assert(brake_writes == (slave ? 0 : 2));
                         assert(drs.lbrake.value == (guarded ? 0.9 : 0));
                     }
@@ -410,6 +414,7 @@ static void test_towbar_failed_reconnect_keeps_pilot_brakes(void)
     for (int fast_mode = 0; fast_mode <= 1; fast_mode++) {
         reset_test(fast_mode, false, false, LIFT_TOWBAR);
         tug.bar.attached = false;
+        tug.bar.manual = true;
         bp.step = PB_STEP_WAITING4OK2DISCO;
         bp.fast_brakes_relinquished = fast_mode;
         bp.fast_brake_handoff.phase = BP_FAST_BRAKE_VERIFIED;
@@ -417,6 +422,7 @@ static void test_towbar_failed_reconnect_keeps_pilot_brakes(void)
         pilot_frame(0.632, 0.632);
         assert(recon_handler(0, 0, NULL) == 1);
         assert(bp.step == PB_STEP_GRABBING && bp.reconnect);
+        assert(!tug.bar.manual);
         assert(bp.fast_brakes_relinquished == (bool)fast_mode);
         /* Simulate the pin-position check rejecting the reattachment. */
         bp_complete();

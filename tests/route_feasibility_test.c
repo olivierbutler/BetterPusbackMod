@@ -57,6 +57,7 @@ static double artificial_delay(double value) { return value; }
 static void msg_play(int id) { (void)id; messages++; }
 static void enable_replanning(void) { replans++; }
 static void disable_replanning(void) { disables++; }
+static bool_t towbar_manual_begin(void) { assert(push_manual.active && !slave_mode); return B_FALSE; }
 static void planner_clear_predicted_segments(void) {}
 static void planner_prediction_key_invalidate(int *key) { (void)key; }
 static void planner_route_show_message(const char *format, ...) { (void)format; notices++; }
