@@ -2211,6 +2211,18 @@ towbar_short_approach(double original)
     return is_towbar() ? fmax(original, bp_ls.tug->info->apch_dist + 3) : original;
 }
 
+static double
+towbar_long_approach(void)
+{
+    const double wheelbase = bp_ls.tug->veh.wheelbase;
+    /* The 90-degree reverse turn uses the two-wheelbase lateral offset.
+     * Leave three more wheelbases to straighten before the final approach. */
+    const double turn_radius = 2 * wheelbase;
+    const double alignment_run = 3 * wheelbase;
+    return fmax(TUG_APPCH_LONG_DIST,
+        bp_ls.tug->info->apch_dist + turn_radius + alignment_run);
+}
+
 /* Position closure at both pins. All heading/steering evolution belongs
  * to the flight-loop owner below, never the drawing/instance update. */
 static vect2_t
@@ -4458,6 +4470,11 @@ pb_step_tug_load(void) {
         } else {
             p_start = vect2_add(bp.cur_pos.pos, vect2_scmul(dir,
                                                             -bp.acf.nw_z + TUG_APPCH_LONG_DIST));
+/* BP_TOWBAR_BEGIN */
+            if (is_towbar())
+                p_start = vect2_add(bp.cur_pos.pos, vect2_scmul(dir,
+                    -bp.acf.nw_z + towbar_long_approach()));
+/* BP_TOWBAR_END */
             p_start = vect2_add(p_start, vect2_scmul(vect2_norm(dir,
                                                                 B_TRUE), 10 * bp_ls.tug->veh.wheelbase));
             tug_set_pos(bp_ls.tug, p_start, normalize_hdg(bp.cur_pos.hdg -
@@ -4504,6 +4521,11 @@ pb_step_start(void) {
         } else {
             left_off = vect2_add(bp.cur_pos.pos, vect2_scmul(dir,
                                                             -bp.acf.nw_z + TUG_APPCH_LONG_DIST));
+/* BP_TOWBAR_BEGIN */
+            if (is_towbar())
+                left_off = vect2_add(bp.cur_pos.pos, vect2_scmul(dir,
+                    -bp.acf.nw_z + towbar_long_approach()));
+/* BP_TOWBAR_END */
             left_off = vect2_add(left_off, vect2_scmul(
                     vect2_norm(dir, B_FALSE), 2 * bp_ls.tug->veh.wheelbase));
             p_end = vect2_add(bp.cur_pos.pos, vect2_scmul(dir,

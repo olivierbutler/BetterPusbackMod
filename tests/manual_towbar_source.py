@@ -1,11 +1,13 @@
 """Exact reversal of the manual-only patch for older frozen source oracles."""
 import json
 from pathlib import Path
+from towbar_approach_source import without_long_approach
 
 DELTA = json.loads(Path(__file__).with_name("manual_towbar_delta.json").read_text())
 
 
 def without_manual_towbar(path, source):
+    source = without_long_approach(path, source)
     key = "src/" + Path(path).name
     for before, after in reversed(DELTA.get(key, [])):
         assert source.count(after) == 1, (key, after[:120])

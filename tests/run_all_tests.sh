@@ -3,6 +3,7 @@ set -eu
 
 test_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
+python3 "$test_dir/run_towbar_approach_tests.py"
 python3 "$test_dir/run_reload_safety_tests.py"
 python3 "$test_dir/run_aircraft_visibility_tests.py"
 python3 "$test_dir/run_route_feasibility_tests.py"
