@@ -85,6 +85,7 @@ extracted = "\n\n".join((
     function(controller, "late_plan_end_cond"),
     "static void accept_late_plan(void) {\n" + late + "\n}",
     "static void call_tug(bool_t emergency) {\n" + call_tug + "\n}",
+    function(controller, "bp_tug_failed"),
 ))
 with tempfile.TemporaryDirectory(prefix="bpb-classic-routes-") as temp:
     test_dir = Path(temp)

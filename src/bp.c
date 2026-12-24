@@ -4306,12 +4306,15 @@ bp_complete(void) {
 
 /*
  * Ends the operation after a tug failure. A tug that is not yet attached
- * keeps an accepted plan, so the next tug request can use it.
+ * keeps an accepted plan, so the next tug request can use it. The plan
+ * keeps its legacy route policy: a saved route rejected for the current
+ * aircraft stays protected from being overwritten.
  */
 static void
 bp_tug_failed(const char *msg)
 {
     list_t segs;
+    const bool_t preserve_rejected = bp.preserve_rejected_legacy_route;
     const bool_t keep_plan = !slave_mode && !bp_connected &&
         !emergency_tow_is_active() && !bp_cam_is_running() &&
         list_head(&bp.segs) != NULL;
@@ -4329,6 +4332,7 @@ bp_tug_failed(const char *msg)
     bp_complete();
     list_move_tail(&bp.segs, &segs);
     list_destroy(&segs);
+    bp.preserve_rejected_legacy_route = preserve_rejected;
     plan_complete = B_TRUE; /* BP_DATAREF plan_complete */
     logMsg(BP_INFO_LOG "Accepted plan kept for the next tug request");
 }

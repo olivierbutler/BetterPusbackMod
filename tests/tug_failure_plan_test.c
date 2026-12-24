@@ -10,7 +10,7 @@ typedef struct { int node; } seg_t;
 #define BP_WARN_LOG ""
 #define BP_INFO_LOG ""
 
-static struct { list_t segs; int step; } bp;
+static struct { list_t segs; int step; bool_t preserve_rejected_legacy_route; } bp;
 static int slave_mode, bp_connected, emergency, planner_running;
 static int plan_complete, complete_calls, speak_calls, log_calls;
 
@@ -39,13 +39,14 @@ static void bp_complete(void) {
 #include "tug_failure.inc"
 
 int main(void) {
-    for (unsigned mask = 0; mask < 64; ++mask) {
+    for (unsigned mask = 0; mask < 128; ++mask) {
         memset(&bp, 0, sizeof(bp));
         slave_mode = !!(mask & 1);
         bp_connected = !!(mask & 2);
         emergency = !!(mask & 4);
         planner_running = !!(mask & 8);
         bp.segs.count = (mask & 16) ? 3 : 0;
+        bp.preserve_rejected_legacy_route = !!(mask & 64);
         plan_complete = bp.segs.count != 0;
         complete_calls = speak_calls = 0;
         int keep = !slave_mode && !bp_connected && !emergency &&
@@ -56,6 +57,8 @@ int main(void) {
         assert(speak_calls == !!(mask & 32));
         assert(bp.segs.count == (keep ? 3 : 0));
         assert(!keep || plan_complete);
+        /* The legacy route protection stays with a kept plan. */
+        assert(bp.preserve_rejected_legacy_route == (keep && (mask & 64)));
     }
     return 0;
 }
