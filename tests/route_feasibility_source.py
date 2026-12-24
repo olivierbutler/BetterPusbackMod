@@ -2,10 +2,14 @@
 import json
 from pathlib import Path
 
+from plan_retention_source import without_plan_retention
+
 DELTA = json.loads(Path(__file__).with_name('route_feasibility_delta.json').read_text())
 
 
 def without_route_feasibility(name, source):
+    # #90 was applied on top of these fixes, so it is undone first.
+    source = without_plan_retention(name, source)
     for before, after in reversed(DELTA.get(Path(name).name, [])):
         assert source.count(after) == 1, (name, after[:120])
         source = source.replace(after, before, 1)

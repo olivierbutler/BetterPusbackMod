@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -8,6 +9,8 @@ typedef struct { int count; } list_t;
 typedef struct { double lat, lon; } geo_pos2_t;
 #define GEO_POS2(lat_, lon_) ((geo_pos2_t){ (lat_), (lon_) })
 #define BP_INFO_LOG ""
+#define BP_WARN_LOG ""
+typedef struct { int node; } seg_t;
 #define _(text) (text)
 static struct {
     list_t segs;
@@ -74,6 +77,25 @@ static void route_save_legacy(const list_t *segments) {
     assert(segments->count != 0);
     ++save_calls;
 }
+static int complete_calls;
+static void list_create(list_t *list, size_t size, size_t offset) {
+    (void)size;
+    (void)offset;
+    list->count = 0;
+}
+static void list_move_tail(list_t *dst, list_t *src) {
+    dst->count += src->count;
+    src->count = 0;
+}
+static void list_destroy(list_t *list) { assert(list->count == 0); }
+static void XPLMSpeakString(const char *message) { (void)message; }
+/* Like the real one: deletes the plan and resets all pushback state. */
+static void bp_complete(void) {
+    bp_delete_all_segs();
+    plan_complete = late_plan_requested = 0;
+    memset(&bp, 0, sizeof(bp));
+    ++complete_calls;
+}
 
 #include "classic_routes.inc"
 
@@ -87,6 +109,7 @@ static void reset(void) {
     cached_route = slave_mode = late_plan_requested = push_manual.active = 0;
     incompatible_route = 0;
     plan_complete = load_calls = save_calls = default_planner_calls = 0;
+    complete_calls = 0;
     planner_running = bp_connected = replan_calls = emergency_notifications = 0;
     bp_hint_status_str = NULL;
     drs.lat = 58.79;
@@ -101,7 +124,8 @@ int main(void) {
         int emergency = !!(mask & 2);
         planner_running = !!(mask & 4);
         bp.segs.count = (mask & 8) ? 3 : 0;
-        int keep = classic_enabled && !emergency && !planner_running;
+        /* An accepted pre-plan is kept whatever the route policy. */
+        int keep = !emergency && !planner_running;
         call_tug(emergency);
         assert(bp.segs.count == (keep && (mask & 8) ? 3 : 0));
         assert(late_plan_requested && !planner_running);
@@ -222,6 +246,53 @@ int main(void) {
     plan_complete = 1;
     accept_late_plan();
     assert(save_calls == 0 && !late_plan_requested);
+
+    /*
+     * A pre-plan kept after a tug failure before attachment keeps the
+     * protection of a saved route rejected for this aircraft, on a
+     * connect-first retry (0) and on a normal start (1).
+     */
+    for (int retry = 0; retry < 2; ++retry) {
+        reset();
+        cached_route = 3;
+        incompatible_route = 1;
+        planner_open();
+        assert(!bp.segs.count && bp.preserve_rejected_legacy_route);
+        incompatible_route = 0;
+        bp.segs.count = 2;
+        call_tug(0);
+        assert(bp.segs.count == 2 && late_plan_requested);
+        bp_tug_failed("tug failure");
+        assert(complete_calls == 1 && !late_plan_requested);
+        assert(bp.segs.count == 2 && plan_complete);
+        assert(bp.preserve_rejected_legacy_route);
+        if (retry == 0) {
+            call_tug(0);
+            assert(bp.segs.count == 2 && late_plan_end_cond());
+            accept_late_plan();
+            assert(!late_plan_requested && plan_complete);
+        } else {
+            start_push();
+        }
+        assert(bp.segs.count == 2 && !save_calls);
+        assert(load_calls == 1 && cached_route == 3);
+    }
+
+    /* Without a rejected saved route, the kept plan is saved as before. */
+    for (int retry = 0; retry < 2; ++retry) {
+        reset();
+        bp.segs.count = 2;
+        call_tug(0);
+        bp_tug_failed(NULL);
+        assert(bp.segs.count == 2 && !bp.preserve_rejected_legacy_route);
+        if (retry == 0) {
+            call_tug(0);
+            accept_late_plan();
+        } else {
+            start_push();
+        }
+        assert(save_calls == 1);
+    }
 
     puts("Optional legacy route recall/save regression tests passed.");
     return 0;

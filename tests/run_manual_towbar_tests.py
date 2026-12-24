@@ -9,15 +9,19 @@ import tempfile
 import run_pushback_speed_tests as fixture
 from trace_source import without_trace
 from manual_towbar_source import without_manual_towbar
+from plan_retention_source import without_plan_retention
 
 repo = Path(__file__).resolve().parents[1]
 lib = repo.parent / "libacfutils"
-baseline = "d3a5ece0a92391c2993eabb326abad68eaee2054"
+# Upstream immediately before PR #91, including the airport-cache merge.
+baseline = "c06e2e53728e3841959f8f3d66907cd9a7b12725"
 source = without_trace((repo / "src/bp.c").read_text())
 base = subprocess.check_output(["git", "show", f"{baseline}:src/bp.c"], cwd=repo, text=True)
 for path in ("src/bp.c", "src/towbar_kinematics.h"):
     original = subprocess.check_output(["git", "show", f"{baseline}:{path}"], cwd=repo, text=True)
-    assert without_manual_towbar(path, (repo / path).read_text()) == original, path
+    # #90 (plan retention) was applied after #91, so it is undone first.
+    current = without_plan_retention(path, (repo / path).read_text())
+    assert without_manual_towbar(path, current) == original, path
 for name in ("pbrake_is_set", "brakes_set", "push_at_speed", "motion_factor",
              "towbar_limit_speed", "pb_step_stopping", "motion_prepare_frame"):
     assert fixture.function(source, name) == fixture.function(without_trace(base), name), name
