@@ -12,7 +12,8 @@ from manual_towbar_source import without_manual_towbar
 
 repo = Path(__file__).resolve().parents[1]
 lib = repo.parent / "libacfutils"
-baseline = "d3a5ece0a92391c2993eabb326abad68eaee2054"
+# Upstream immediately before PR #91, including the airport-cache merge.
+baseline = "c06e2e53728e3841959f8f3d66907cd9a7b12725"
 source = without_trace((repo / "src/bp.c").read_text())
 base = subprocess.check_output(["git", "show", f"{baseline}:src/bp.c"], cwd=repo, text=True)
 for path in ("src/bp.c", "src/towbar_kinematics.h"):
