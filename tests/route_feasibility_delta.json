@@ -71,42 +71,6 @@
     [
       "    else\n        disable_replanning();\n\n    if (parking_brake_set ||\n        bp.cur_t - bp.last_voice_t <\n            artificial_delay(msg_dur(MSG_CONNECTED))) {\n",
       "    else\n        disable_replanning();\n\n    if (!slave_mode && !push_manual.active) {\n        bool_t feasible = route_geometry_feasible(&bp.veh, &bp.segs);\n        if (seg == NULL || !feasible || bp_cam_is_running() || !plan_complete) {\n            bp.step_start_t = bp.cur_t;\n            late_plan_requested = B_TRUE;\n            if (!feasible) {\n                plan_complete = B_FALSE;\n                bp_hint_status_str = bp_route_infeasible_message();\n            } else {\n                bp_hint_status_str = _(\"Waiting for planning the pushback\");\n            }\n            return;\n        }\n    }\n\n    if (parking_brake_set ||\n        bp.cur_t - bp.last_voice_t <\n            artificial_delay(msg_dur(MSG_CONNECTED))) {\n"
-    ],
-    [
-      "static void bp_complete(void);\n/* BP_TOWBAR_BEGIN */\n",
-      "static void bp_complete(void);\nstatic void bp_tug_failed(const char *msg);\n/* BP_TOWBAR_BEGIN */\n"
-    ],
-    [
-      "/*\n * Returns B_TRUE when the late plan phase can be exited. This occurs when:\n",
-      "/*\n * Ends the operation after a tug failure. A tug that is not yet attached\n * keeps an accepted plan, so the next tug request can use it. The plan\n * keeps its legacy route policy: a saved route rejected for the current\n * aircraft stays protected from being overwritten.\n */\nstatic void\nbp_tug_failed(const char *msg)\n{\n    list_t segs;\n    const bool_t preserve_rejected = bp.preserve_rejected_legacy_route;\n    const bool_t keep_plan = !slave_mode && !bp_connected &&\n        !emergency_tow_is_active() && !bp_cam_is_running() &&\n        list_head(&bp.segs) != NULL;\n\n    if (msg != NULL) {\n        XPLMSpeakString(msg);\n        logMsg(BP_WARN_LOG \"Tug failure: %s\", msg);\n    }\n    if (!keep_plan) {\n        bp_complete();\n        return;\n    }\n    list_create(&segs, sizeof(seg_t), offsetof(seg_t, node));\n    list_move_tail(&segs, &bp.segs);\n    bp_complete();\n    list_move_tail(&bp.segs, &segs);\n    list_destroy(&segs);\n    bp.preserve_rejected_legacy_route = preserve_rejected;\n    plan_complete = B_TRUE; /* BP_DATAREF plan_complete */\n    logMsg(BP_INFO_LOG \"Accepted plan kept for the next tug request\");\n}\n\n/*\n * Returns B_TRUE when the late plan phase can be exited. This occurs when:\n"
-    ],
-    [
-      "            /* tug_alloc_auto already spoke the error */\n            nw_fault(BP_NW_CONTROLLER_FAILURE);\n            bp_complete();\n            return (B_FALSE);\n        }\n",
-      "            /* tug_alloc_auto already spoke the error */\n            nw_fault(BP_NW_CONTROLLER_FAILURE);\n            bp_tug_failed(NULL);\n            return (B_FALSE);\n        }\n"
-    ],
-    [
-      "            XPLMSpeakString(msg);\n            nw_fault(BP_NW_CONTROLLER_FAILURE);\n            bp_complete();\n            return (B_FALSE);\n        }\n",
-      "            XPLMSpeakString(msg);\n            nw_fault(BP_NW_CONTROLLER_FAILURE);\n            bp_tug_failed(NULL);\n            return (B_FALSE);\n        }\n"
-    ],
-    [
-      "                if (!tug_drive2point(bp_ls.tug, p_end, bp.cur_pos.hdg)) {\n                    XPLMSpeakString(_(\"Towbar tug cannot plan a clear path\"));\n                    bp_complete();\n                    return;\n",
-      "                if (!tug_drive2point(bp_ls.tug, p_end, bp.cur_pos.hdg)) {\n                    bp_tug_failed(_(\"Towbar tug cannot plan a clear path\"));\n                    return;\n"
-    ],
-    [
-      "                    !tug_drive2point(bp_ls.tug, p_end, bp.cur_pos.hdg)) {\n                    XPLMSpeakString(_(\"Towbar tug cannot plan a clear path\"));\n                    bp_complete();\n                    return;\n",
-      "                    !tug_drive2point(bp_ls.tug, p_end, bp.cur_pos.hdg)) {\n                    bp_tug_failed(_(\"Towbar tug cannot plan a clear path\"));\n                    return;\n"
-    ],
-    [
-      "        if (!towbar_connection_pitch(&target.pitch)) {\n            XPLMSpeakString(_(\"Towbar tug cannot reach the aircraft tow pin\"));\n            bp_complete();\n            return;\n",
-      "        if (!towbar_connection_pitch(&target.pitch)) {\n            bp_tug_failed(_(\"Towbar tug cannot reach the aircraft tow pin\"));\n            return;\n"
-    ],
-    [
-      "        if (!tug_drive2point(bp_ls.tug, p_end, bp.cur_pos.hdg)) {\n            XPLMSpeakString(_(\"Towbar tug cannot reach the aircraft tow pin\"));\n            bp_complete();\n            return;\n",
-      "        if (!tug_drive2point(bp_ls.tug, p_end, bp.cur_pos.hdg)) {\n            bp_tug_failed(_(\"Towbar tug cannot reach the aircraft tow pin\"));\n            return;\n"
-    ],
-    [
-      "                    BP_BAR_DEG(s->a + s->b)))) > 5) {\n                XPLMSpeakString(_(\"Towbar tug cannot reach the aircraft tow pin\"));\n                bp_complete();\n                return;\n",
-      "                    BP_BAR_DEG(s->a + s->b)))) > 5) {\n                bp_tug_failed(_(\"Towbar tug cannot reach the aircraft tow pin\"));\n                return;\n"
     ]
   ],
   "bp.h": [
@@ -218,7 +182,7 @@
     ],
     [
       "    bool_t keep_legacy_plan = bp_legacy_routes() && !emergency &&\n        !bp_cam_is_running() && bp_num_segs() != 0;\n    late_plan_requested = B_TRUE;\n    (void)bp_cam_stop();\n\n    /* Retain a completed legacy pre-plan when its route policy is enabled. */\n    if (!keep_legacy_plan && bp_num_segs())\n",
-      "    /*\n     * Retain a completed pre-plan (accepted, planner closed), whatever the\n     * route policy: an accepted \"use once\" route is not stored anywhere and\n     * would otherwise be lost when the tug is called first.\n     */\n    bool_t keep_legacy_plan = !emergency &&\n        !bp_cam_is_running() && bp_num_segs() != 0;\n    late_plan_requested = B_TRUE;\n    bp_cam_cancel();\n\n    if (!keep_legacy_plan && bp_num_segs())\n"
+      "    bool_t keep_legacy_plan = bp_legacy_routes() && !emergency &&\n        !bp_cam_is_running() && bp_num_segs() != 0;\n    late_plan_requested = B_TRUE;\n    bp_cam_cancel();\n\n    /* Retain a completed legacy pre-plan when its route policy is enabled. */\n    if (!keep_legacy_plan && bp_num_segs())\n"
     ],
     [
       "\nvoid bp_done_notify(void)\n{\n    if (!slave_mode)\n    {\n        prefs_enable = B_TRUE;\n",
@@ -235,10 +199,6 @@
     [
       "    bp_fini();\n    logMsg(BP_INFO_LOG \"bp_fini called from abort_push_handler, bp_started = %d\", bp_started);\n    slave_mode = B_FALSE;\n    coupled_state_change();\n    return (1);\n}\n\n",
       "    bp_fini();\n    logMsg(BP_INFO_LOG \"bp_fini called from abort_push_handler, bp_started = %d\", bp_started);\n    slave_mode = B_FALSE;\n    manual_bp_stop();\n    bp_done_notify();\n    return (1);\n}\n\n"
-    ],
-    [
-      "        bp_delete_all_segs();\n\n",
-      "        bp_delete_all_segs();\n    else if (keep_legacy_plan)\n        logMsg(BP_INFO_LOG \"Accepted pre-plan kept for the tug connection\");\n\n"
     ]
   ],
   "xplane.h": [
