@@ -86,8 +86,52 @@ file(GLOB OPENSSL_PREFIX "${LIBACFUTILS}/ssl/openssl-${PLAT_LONG}")
 file(GLOB ICONV_PREFIX "${LIBACFUTILS}/libiconv/libiconv-${PLAT_LONG}")
 file(GLOB CURL_PREFIX "${LIBACFUTILS}/curl/libcurl-${PLAT_LONG}")
 
-file(GLOB SRC *.cpp *.c  "imgui/*.cpp" "imgui/misc/cpp/*.cpp"  "imgui/misc/freetype/*.cpp"   "ImgWindow/*.cpp")
-file(GLOB HDR "*.h" "imgui/*.h" "imgui/misc/cpp/*.h" "imgui/misc/freetype/*.h"  "ImgWindow/*.h"  "Font/*.h")
+# ------------------------------------------------------------------------------
+# Self-Healing Submodule Initialization (ImgWindow & ImGee)
+# ------------------------------------------------------------------------------
+find_package(Git QUIET)
+if(GIT_FOUND)
+	set(_IMGWINDOW_CHECK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ImgWindow")
+	set(_GIT_REPO_ROOT "")
+	if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../.git")
+		get_filename_component(_GIT_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+	endif()
+
+	# Case 1: ImgWindow itself is missing (fresh clone without --recursive)
+	if(_GIT_REPO_ROOT AND NOT EXISTS "${_IMGWINDOW_CHECK_DIR}/ImgWindow.h")
+		message(STATUS "[ImgWindow] Submodule missing -- initializing recursively...")
+		execute_process(
+			COMMAND "${GIT_EXECUTABLE}" submodule update --init --recursive
+			WORKING_DIRECTORY "${_GIT_REPO_ROOT}"
+			RESULT_VARIABLE _GIT_SUBMOD_RESULT
+		)
+		if(NOT _GIT_SUBMOD_RESULT EQUAL "0")
+			message(WARNING "[ImgWindow] Automatic submodule update failed. Please run 'git submodule update --init --recursive' manually.")
+		else()
+			message(STATUS "[ImgWindow] Submodules successfully initialized!")
+		endif()
+	# Case 2: ImgWindow is present, but nested contrib/ImGee submodule is uninitialized.
+	elseif(EXISTS "${_IMGWINDOW_CHECK_DIR}/.git"
+	       AND EXISTS "${_IMGWINDOW_CHECK_DIR}/.gitmodules"
+	       AND NOT EXISTS "${_IMGWINDOW_CHECK_DIR}/contrib/ImGee/imgee.h")
+		message(STATUS "[ImgWindow] contrib/ImGee submodule missing -- initializing recursively...")
+		execute_process(
+			COMMAND "${GIT_EXECUTABLE}" submodule update --init --recursive
+			WORKING_DIRECTORY "${_IMGWINDOW_CHECK_DIR}"
+			RESULT_VARIABLE _GIT_SUBMOD_RESULT
+		)
+		if(NOT _GIT_SUBMOD_RESULT EQUAL "0")
+			message(WARNING "[ImgWindow] Automatic contrib/ImGee submodule update failed. Please run 'git -C \"${_IMGWINDOW_CHECK_DIR}\" submodule update --init --recursive' manually.")
+		else()
+			message(STATUS "[ImgWindow] contrib/ImGee submodule successfully initialized!")
+		endif()
+	endif()
+endif()
+
+file(GLOB SRC *.cpp *.c "imgui/*.cpp" "imgui/misc/cpp/*.cpp" "imgui/misc/freetype/*.cpp")
+list(APPEND SRC "ImgWindow/ImgWindow.cpp" "ImgWindow/ImgFontAtlas.cpp")
+file(GLOB HDR "*.h" "imgui/*.h" "imgui/misc/cpp/*.h" "imgui/misc/freetype/*.h" "Font/*.h")
+list(APPEND HDR "ImgWindow/ImgWindow.h" "ImgWindow/ImgFontAtlas.h" "ImgWindow/SystemGL.h")
 
 set(ALL_SRC ${SRC} ${HDR})
 list(SORT ALL_SRC)
@@ -143,6 +187,7 @@ string(REGEX REPLACE "\n$" "" BP_PLUGIN_VERSION "${BP_PLUGIN_VERSION}")
 
 add_definitions(-DBP_PLUGIN_VERSION="${BP_PLUGIN_VERSION}")
 add_definitions(-DXPLM200=1 -DXPLM210=1 -DXPLM300=1 -DXPLM301=1 -DXPLM303=1 -DXPLM400=1 -DXPLM411=1 -DXPLM420=1)
+add_definitions(-DIMGWINDOW_USE_PANEL_GRAPHICS=1)
 if(APPLE)
 	add_definitions(-DAPL=1 -DIBM=0 -DLIN=0)
 elseif(WIN32)
@@ -195,6 +240,7 @@ if(APPLE)
 	find_library(AUDIOUNIT_FRAMEWORK AudioUnit)
 	find_library(COREAUDIO_FRAMEWORK CoreAudio)
 	find_library(COCOA_FRAMEWORK Cocoa)
+	find_library(APPLICATION_SERVICES_FRAMEWORK ApplicationServices)
 	# Required for IPv6 support in libcurl
 	find_library(SYSTEM_CONFIGURATION_FRAMEWORK SystemConfiguration)
 	set(EXTRA_PLATFORM_LIBS
@@ -203,6 +249,7 @@ if(APPLE)
 	    ${OPENGL_FRAMEWORK}
 	    ${IOSURFACE_FRAMEWORK}
 	    ${COCOA_FRAMEWORK}
+	    ${APPLICATION_SERVICES_FRAMEWORK}
 	    ${AUDIOUNIT_FRAMEWORK}
 	    ${COREAUDIO_FRAMEWORK}
 	    ${SYSTEM_CONFIGURATION_FRAMEWORK})

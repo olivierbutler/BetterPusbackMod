@@ -218,6 +218,8 @@ inline XPLMWindowLayer toLayer(WndStyle _s)
 class XPImgWindow : public ImgWindow
 {
 public:
+    /// Shared Chinese CJK font loaded into ImgWindow::sFontAtlas
+    static ImFont* fontChinese;
     /// The style this window operates in
     const WndStyle wndStyle;
     /// Return whether VR is enabled or not

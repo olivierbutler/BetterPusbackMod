@@ -285,6 +285,8 @@ float XPImgWindow::cbChangeWndMode(float, float, int, void* inRefcon) {
 	return 0.0f;
 }
 
+ImFont* XPImgWindow::fontChinese = nullptr;
+
 bool XPImgWindowInit() {
 		if (!ImgWindow::sFontAtlas)
 			ImgWindow::sFontAtlas = std::make_shared<ImgFontAtlas>();
@@ -296,8 +298,8 @@ bool XPImgWindowInit() {
 	}
 
 
-	ImgWindow::fontChinese = ImgWindow::sFontAtlas->AddFontFromFileTTF((GetXPlanePath() + CN_WND_STANDARD_FONT).c_str(), WND_FONT_SIZE, nullptr,ImgWindow::sFontAtlas->getAtlas()->GetGlyphRangesChineseFull());
-	if (!ImgWindow::fontChinese) {
+	XPImgWindow::fontChinese = ImgWindow::sFontAtlas->AddFontFromFileTTF((GetXPlanePath() + CN_WND_STANDARD_FONT).c_str(), WND_FONT_SIZE, nullptr,ImgWindow::sFontAtlas->getAtlas()->GetGlyphRangesChineseFull());
+	if (!XPImgWindow::fontChinese) {
 	// if (!ImgWindow::sFontAtlas->AddFontFromFileTTF((GetXPlanePath() + CN_WND_STANDARD_FONT).c_str(), WND_FONT_SIZE, nullptr,ImgWindow::sFontAtlas->getAtlas()->GetGlyphRangesChineseFull())) {
 		logMsg(BP_FATAL_LOG "%s %s", FATAL_COULD_NOT_LOAD_FONT, CN_WND_STANDARD_FONT);
 		return false;
@@ -329,6 +331,12 @@ bool XPImgWindowInit() {
 }
 
 void XPImgWindowCleanup() {
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19200)
+	if (ImGui::GetCurrentContext() != nullptr) {
+		ImGui::GetIO().Fonts = nullptr;
+	}
+#endif
 	ImgWindow::sFontAtlas.reset();
-	ImgWindow::fontChinese = nullptr;
+	XPImgWindow::fontChinese = nullptr;
+	ImgWindow::Shutdown();
 }

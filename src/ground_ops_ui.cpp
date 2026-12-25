@@ -26,7 +26,7 @@
 #include <acfutils/time.h>
 #include <acfutils/intl.h>
 
-#include "ImgWindow/xp_img_window.h"
+#include "xp_img_window.h"
 #include "bp.h"
 #include "cfg.h"
 #include "emergency_tow.h"
@@ -647,7 +647,7 @@ protected:
         uint64_t started = microclock();
 
         if (use_chinese_font) {
-            ImGui::PushFont(ImgWindow::fontChinese);
+            ImGui::PushFont(XPImgWindow::fontChinese);
         }
         if (current_presentation == GROUND_OPS_PRESENTATION_PANEL)
             draw_panel();
