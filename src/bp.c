@@ -2200,6 +2200,8 @@ towbar_manual_begin(void)
 {
     if (!is_towbar() || !bp_ls.tug->bar.attached)
         return B_FALSE;
+    if (!bp_ls.tug->bar.manual)
+        bp_ls.tug->bar.hold = (bp_bar_hold_t){0};
     bp_ls.tug->bar.manual = true;
     bp_ls.tug->bar.path_active = false;
     return B_TRUE;
@@ -2268,14 +2270,27 @@ towbar_update(vect2_t pos, double hdg, bool_t pos_only)
         bool_t moving = bp.step >= PB_STEP_STARTING && bp.step <= PB_STEP_STOPPING;
         if (moving && bp_coupling_active())
             motion_fault("Towbar pushback stopped: shared cockpit connected");
+        bool hold = false;
+        if (bp.step == PB_STEP_PUSHING && push_manual.active && s->manual &&
+            !motion.reanchor && !motion.fault && bp.d_t > 0) {
+            vect2_t pin = vect2_add(pos, vect2_scmul(new_dir, -bp.acf.nw_z));
+            hold = bp_bar_manual_hold(&s->hold, pin.x, pin.y, v, lateral,
+                bp.cur_pos.spd, BP_BAR_RAD(bp.d_pos.hdg) / bp.d_t, bp.d_t);
+            /* Consume the command even if this frame bypasses manual input
+             * (e.g. the landing/taxi light warning). */
+            s->hold.zero_target = false;
+        } else {
+            s->hold = (bp_bar_hold_t){0};
+        }
         if (moving && !motion.reanchor && !motion.fault &&
-            !bp_bar_advance_mode(s, bp_bar_span(&tug->info->bar, s->pitch),
+            !bp_bar_advance_observed(s, bp_bar_span(&tug->info->bar, s->pitch),
                 tug->info->rear_z - tug->info->bar.hitch_z,
                 bp.veh.wheelbase, tug->veh.wheelbase,
                 BP_BAR_RAD(fmin(bp.veh.max_steer, 80)),
                 BP_BAR_RAD(tug->veh.max_steer), BP_BAR_RAD(tug->info->bar.max_yaw),
-                v, lateral, BP_BAR_RAD(bp.d_pos.hdg), bp.d_t, s->manual)) {
+                v, lateral, BP_BAR_RAD(bp.d_pos.hdg), bp.d_t, hold)) {
             s->sample_valid = false;
+            s->hold = (bp_bar_hold_t){0};
             motion_fault("Towbar pushback stopped: articulation limit or invalid motion");
         }
         if (!moving || motion.reanchor || motion.fault) {
@@ -2701,6 +2716,14 @@ push_at_speed(double targ_speed, double max_accel, bool_t allow_snd_ctl,
      * factor is blocking us (like chocks).
      */
     force_lim = FORCE_PER_TON * (dr_getf(&drs.acf_mass) / 1000);
+/* BP_TOWBAR_BEGIN */
+    /* towbar_update runs before manual input. Record only an accepted
+     * pilot target, never a reversal delay or a fault/stop command. */
+    if (push_manual.active && bp.step == PB_STEP_PUSHING && is_towbar() &&
+        bp_ls.tug->bar.attached && bp_ls.tug->bar.manual && !motion.fault &&
+        !motion.reanchor && !decelerating && bp.reverse_t == 0)
+        bp_ls.tug->bar.hold.zero_target = raw_targ_speed == 0;
+/* BP_TOWBAR_END */
     bp_telem.command_active = B_TRUE;
     bp_telem.target_speed_raw_mps = raw_targ_speed;
     bp_telem.target_speed_limited_mps = targ_speed;
@@ -3911,8 +3934,10 @@ bp_run_push(bool_t hold_requested) {
     }
 
 /* BP_TOWBAR_BEGIN */
-    if (is_towbar() && list_head(&bp.segs) != NULL)
+    if (is_towbar() && list_head(&bp.segs) != NULL) {
         bp_ls.tug->bar.manual = false;
+        bp_ls.tug->bar.hold = (bp_bar_hold_t){0};
+    }
 /* BP_TOWBAR_END */
     if (hold_requested && bp.pause_hold) {
         /*
@@ -4207,6 +4232,7 @@ void manual_bp_start() {
 /* BP_TOWBAR_BEGIN */
     if (is_towbar() && bp_ls.tug->bar.manual && !motion.fault &&
         bp.step < PB_STEP_STOPPING) {
+        bp_ls.tug->bar.hold = (bp_bar_hold_t){0};
         /* A new accepted manual start supersedes a pending Stop. */
         motion.stop_requested = B_FALSE;
         bp.stop_from_pause_hold = B_FALSE;
@@ -4228,8 +4254,10 @@ void manual_bp_request(bool_t with_yoke) {
 
 void manual_bp_stop(void) {
 /* BP_TOWBAR_BEGIN */
-    if (is_towbar() && bp_ls.tug->bar.manual)
+    if (is_towbar() && bp_ls.tug->bar.manual) {
         bp_ls.tug->bar.request = 0;
+        bp_ls.tug->bar.hold = (bp_bar_hold_t){0};
+    }
 /* BP_TOWBAR_END */
     push_manual.active = false;
     push_manual.requested = false;
@@ -4813,6 +4841,7 @@ pb_step_grab(void) {
             s->stopping = false;
             s->path_active = false;
             s->manual = false;
+            s->hold = (bp_bar_hold_t){0};
             if (bp.reconnect) {
                 bp.fast_brakes_relinquished = B_FALSE;
                 bp_fast_brake_handoff_reset(&bp.fast_brake_handoff, B_TRUE);
@@ -5574,8 +5603,10 @@ recon_handler(XPLMCommandRef cmd, XPLMCommandPhase phase, void *refcon) {
     bp_fast_brake_handoff_reset(&bp.fast_brake_handoff, B_TRUE);
 /* BP_TOWBAR_BEGIN */
     }
-    else
+    else {
         bp_ls.tug->bar.manual = false;
+        bp_ls.tug->bar.hold = (bp_bar_hold_t){0};
+    }
 /* BP_TOWBAR_END */
     bp.step = PB_STEP_GRABBING;
     bp.step_start_t = bp.cur_t;
@@ -6305,6 +6336,10 @@ motion_observation_valid(void)
 static void
 motion_discontinuity(void)
 {
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar())
+        bp_ls.tug->bar.hold = (bp_bar_hold_t){0};
+/* BP_TOWBAR_END */
     motion.reanchor = B_TRUE;
     motion.previous_tug_speed = NAN;
     bp.motion_integral = bp.last_force = bp.last_mis_hdg = 0;
