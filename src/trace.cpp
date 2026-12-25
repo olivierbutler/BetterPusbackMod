@@ -8,7 +8,9 @@
 #include <climits>
 #include <thread>
 #if defined(__MINGW32__) && !defined(_GLIBCXX_HAS_GTHREADS)
+#define MINGW_STDTHREAD_NO_STDLIB_REDEFINITION
 #include "../../libacfutils/mingw-std-threads/mingw.thread.h"
+#undef MINGW_STDTHREAD_NO_STDLIB_REDEFINITION
 #endif
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -56,7 +58,11 @@ Snapshot queue[capacity];
 std::atomic<unsigned> head(0), tail(0);
 std::atomic<bool> stopping(false);
 std::atomic<uint64_t> closed_stream(0), published_status(0);
+#if defined(__MINGW32__) && !defined(_GLIBCXX_HAS_GTHREADS)
+mingw_stdthread::thread writer;
+#else
 std::thread writer;
+#endif
 bool enabled = false;
 bool frame_open = false;
 uint64_t frame = 0, stream = 1, arm = 0;
@@ -290,7 +296,14 @@ int bp_trace_set_enabled(int value)
     if (!value) { bp_trace_reset(); return 0; }
     if (enabled) return 1;
     if (!writer.joinable()) {
-        try { stopping.store(false); writer = std::thread(run); }
+        try {
+            stopping.store(false);
+#if defined(__MINGW32__) && !defined(_GLIBCXX_HAS_GTHREADS)
+            writer = mingw_stdthread::thread(run);
+#else
+            writer = std::thread(run);
+#endif
+        }
         catch (...) { status(arm, BP_TRACE_WORKER_ERROR); return 0; }
     }
     ++arm;
