@@ -17,7 +17,7 @@ cmake_minimum_required(VERSION 3.10)
 
 project(bp)
 
-set(CMAKE_CXX_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_C_STANDARD 11)
 
 option(BP_EMULATE_MAC_UI_SCALE
@@ -64,7 +64,6 @@ endif()
 include_directories("${CMAKE_SOURCE_DIR}/")
 include_directories("${CMAKE_SOURCE_DIR}/imgui")
 include_directories("${CMAKE_SOURCE_DIR}/imgui/misc/cpp")
-include_directories("${CMAKE_SOURCE_DIR}/imgui/misc/freetype")
 include_directories("${CMAKE_SOURCE_DIR}/ImgWindow")
 include_directories("${CMAKE_SOURCE_DIR}/Font")
 
@@ -128,9 +127,9 @@ if(GIT_FOUND)
 	endif()
 endif()
 
-file(GLOB SRC *.cpp *.c "imgui/*.cpp" "imgui/misc/cpp/*.cpp" "imgui/misc/freetype/*.cpp")
+file(GLOB SRC *.cpp *.c "imgui/*.cpp" "imgui/misc/cpp/*.cpp")
 list(APPEND SRC "ImgWindow/ImgWindow.cpp" "ImgWindow/ImgFontAtlas.cpp")
-file(GLOB HDR "*.h" "imgui/*.h" "imgui/misc/cpp/*.h" "imgui/misc/freetype/*.h" "Font/*.h")
+file(GLOB HDR "*.h" "imgui/*.h" "imgui/misc/cpp/*.h" "Font/*.h")
 list(APPEND HDR "ImgWindow/ImgWindow.h" "ImgWindow/ImgFontAtlas.h" "ImgWindow/SystemGL.h")
 
 set(ALL_SRC ${SRC} ${HDR})
@@ -165,7 +164,7 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wextra -Werror --std=c99 -Wno-type-li
 if(APPLE)
 	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -arch x86_64 -arch arm64 \
 	    -Wno-deprecated")
-	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11 -arch x86_64 -arch arm64 \
+	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17 -arch x86_64 -arch arm64 \
 	    -Wno-deprecated -Wno-nontrivial-memcall")
 endif()
 
@@ -188,6 +187,7 @@ string(REGEX REPLACE "\n$" "" BP_PLUGIN_VERSION "${BP_PLUGIN_VERSION}")
 add_definitions(-DBP_PLUGIN_VERSION="${BP_PLUGIN_VERSION}")
 add_definitions(-DXPLM200=1 -DXPLM210=1 -DXPLM300=1 -DXPLM301=1 -DXPLM303=1 -DXPLM400=1 -DXPLM411=1 -DXPLM420=1)
 add_definitions(-DIMGWINDOW_USE_PANEL_GRAPHICS=1)
+add_definitions(-DIMGWINDOW_ENABLE_FONTAWESOME=1)
 if(APPLE)
 	add_definitions(-DAPL=1 -DIBM=0 -DLIN=0)
 elseif(WIN32)

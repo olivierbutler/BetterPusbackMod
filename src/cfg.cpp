@@ -640,7 +640,7 @@ bool_t SettingsWindow::comboList(comboList_t *list) {
   bool_t is_changed = B_FALSE;
   comboList_t_ combo_previous = list->combo_list[list->selected];
   if (combo_previous.use_chinese) {
-    ImGui::PushFont(XPImgWindow::fontChinese);
+    ImGui::PushFont(XPImgWindow::fontChinese, 0.0f);
   }
 
   //  ImGui::SetNextItemWidth(360.0f); // Width in pixels
@@ -654,7 +654,7 @@ bool_t SettingsWindow::comboList(comboList_t *list) {
     for (int i = 0; i < list->list_size; i++) {
       int is_selected = (i == list->selected);
       if (list->combo_list[i].use_chinese) {
-        ImGui::PushFont(XPImgWindow::fontChinese);
+        ImGui::PushFont(XPImgWindow::fontChinese, 0.0f);
       }
       if (ImGui::Selectable(_(list->combo_list[i].string), is_selected)) {
         is_changed = (list->selected != i);
@@ -701,20 +701,13 @@ bool SettingsWindow::CenterButton(const char *text) {
 }
 
 void SettingsWindow::Tooltip(const char *tip) {
-  // do the tooltip
-  if (tip && ImGui::IsItemHovered()) {
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, TOOLTIP_BG_COLOR);
-    ImGui::BeginTooltip();
-    ImGui::PushTextWrapPos(300);
-    ImGui::TextUnformatted(tip);
-    ImGui::PopTextWrapPos();
-    ImGui::EndTooltip();
-    ImGui::PopStyleColor();
+  if (tip && tip[0] != '\0') {
+    ImGui::TimedTooltip::Text("%s", tip);
   }
 }
 void SettingsWindow::buildInterface() {
   if (is_chinese) {
-    ImGui::PushFont(XPImgWindow::fontChinese);
+    ImGui::PushFont(XPImgWindow::fontChinese, 0.0f);
   }
 
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ROUNDED);
@@ -747,7 +740,7 @@ void SettingsWindow::buildInterface() {
                        language_list.combo_list[language_list.selected].value);
         }
         if (is_chinese) {
-          ImGui::PushFont(XPImgWindow::fontChinese);
+          ImGui::PushFont(XPImgWindow::fontChinese, 0.0f);
         }
         ImGui::TableNextRow();
 

@@ -24,9 +24,9 @@
 #define XPImgWindow_h
 
 //#include "utilities.h"
-#include "font/fa-solid-900.inc"
 #include "font/IconsFontAwesome5.h"
 #include "ImgWindow.h"
+#include "contrib/imgee.h"
 //#include "data_ref_access.h"
 #include <XPLMUtilities.h>
 #include <XPLMDataAccess.h>
@@ -84,13 +84,6 @@ namespace ImGui
         ImU32 colFg = IM_COL32(1, 1, 1, 0),
         ImU32 colBg = IM_COL32(1, 1, 1, 0),
         const ImVec2& size = ImVec2(0, 0));
-
-    /// @brief Draws a button with an icon
-    /// @param icon The icon to draw, expected to be a single char from an icon font
-    /// @param tooltip (optional) Tooltip text when hovering over the button
-    /// @param rightAligned (optional) Align button to the right of the content region?
-    /// @return Button pressed?
-    IMGUI_API bool ButtonIcon(const char* icon, const char* tooltip = nullptr, bool rightAligned = false);
 }
 
 //using namespace bPb;
@@ -223,7 +216,7 @@ public:
     /// The style this window operates in
     const WndStyle wndStyle;
     /// Return whether VR is enabled or not
-    const bool IsVREnabled() const { 
+    bool IsVREnabled() const { 
         XPLMDataRef		gVrEnabledRef= XPLMFindDataRef(mIsVREnabled);
         return  XPLMGetDatai(gVrEnabledRef);
       }
