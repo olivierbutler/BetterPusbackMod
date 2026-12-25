@@ -60,9 +60,9 @@ conf_t *bp_conf = NULL;
 static bool_t inited = B_FALSE;
 bool_t setup_view_callback_is_alive = B_FALSE;
 
-#define MAIN_WINDOW_W 820
-#define TABS_HEIGHT 320
-#define MAIN_WINDOW_H (TABS_HEIGHT + 260)
+#define MAIN_WINDOW_W 840
+#define TABS_HEIGHT 340
+#define MAIN_WINDOW_H (TABS_HEIGHT + 265)
 
 #define ROUNDED 8.0f
 #define TOOLTIP_BG_COLOR ImVec4(0.2f, 0.3f, 0.8f, 1.0f)
@@ -700,6 +700,7 @@ bool_t SettingsWindow::comboList(comboList_t *list, const char *tip) {
     }
     Tooltip(tip);
   } else {
+    ImGui::SetWindowFontScale(prefs_chrome_state().GetZoom());
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
       float wheel = ImGui::GetMouseWheelV(true);
       if (wheel != 0.0f && list->list_size > 1) {
@@ -842,16 +843,22 @@ void SettingsWindow::buildInterface() {
 
 void SettingsWindow::buildPreferencesContent() {
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ROUNDED);
-  float tableWidth = ImGui::GetContentRegionAvail().x;
-  float combowithWidth = tableWidth * 0.45f;
-  float footerHeight = ImGui::GetFrameHeightWithSpacing() * 5.6f;
-  float tabChildHeight =
-      (std::max)(180.0f, ImGui::GetContentRegionAvail().y - footerHeight);
+  const float zoom = prefs_chrome_state().GetZoom();
+  // Exact height of the footer rendered after EndTabBar():
+  //   spacer + Save button + spacer + COPYRIGHT1 + COPYRIGHT2 + spacer + TOOLTIP_HINT
+  const float lineH = ImGui::GetTextLineHeightWithSpacing();
+  const float frameH = ImGui::GetFrameHeightWithSpacing();
+  const float footerHeight =
+      frameH + lineH * 6.0f + ImGui::GetStyle().ItemSpacing.y * 2.0f + 4.0f;
 
   if (ImGui::BeginTabBar("MyTabBar")) {
     // Tab 1
     if (ImGui::BeginTabItem(_("User interface"))) {
+      const float tabChildHeight =
+          (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
       ImGui::BeginChild("FixedHeightArea1", ImVec2(0, tabChildHeight), true);
+      ImGui::SetWindowFontScale(zoom);
+      float combowithWidth = ImGui::GetContentRegionAvail().x * 0.45f;
       if (ImGui::BeginTable("##main_table", 2,
                             ImGuiTableFlags_SizingStretchSame,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
@@ -1032,7 +1039,11 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::EndTabItem();
     }
     if (ImGui::BeginTabItem(_("Settings related to the current aircraft"))) {
+      const float tabChildHeight =
+          (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
       ImGui::BeginChild("FixedHeightArea2", ImVec2(0, tabChildHeight), true);
+      ImGui::SetWindowFontScale(zoom);
+      float combowithWidth = ImGui::GetContentRegionAvail().x * 0.45f;
       if (ImGui::BeginTable("##aircraft_settings", 2,
                             ImGuiTableFlags_SizingStretchSame,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
@@ -1155,7 +1166,11 @@ void SettingsWindow::buildPreferencesContent() {
     }
 
     if (ImGui::BeginTabItem(_("Miscellaneous"))) {
+      const float tabChildHeight =
+          (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
       ImGui::BeginChild("FixedHeightArea3", ImVec2(0, tabChildHeight), true);
+      ImGui::SetWindowFontScale(zoom);
+      float combowithWidth = ImGui::GetContentRegionAvail().x * 0.45f;
       if (ImGui::BeginTable("##Miscellaneous", 2,
                             ImGuiTableFlags_SizingStretchSame,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
@@ -1315,7 +1330,11 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::EndTabItem();
     }
     if (ImGui::BeginTabItem(_("Audio settings"))) {
+      const float tabChildHeight =
+          (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
       ImGui::BeginChild("FixedHeightArea4", ImVec2(0, tabChildHeight), true);
+      ImGui::SetWindowFontScale(zoom);
+      float combowithWidth = ImGui::GetContentRegionAvail().x * 0.45f;
       if (ImGui::BeginTable("##audio_settings", 2,
                             ImGuiTableFlags_SizingStretchSame,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
