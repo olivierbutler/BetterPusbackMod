@@ -29,10 +29,11 @@
 #include <libxml/parser.h>
 #include <libxml/xpath.h>
 
-#include <acfutils/assert.h>
-#include <acfutils/helpers.h>
-#include <acfutils/safe_alloc.h>
-#include <acfutils/stat.h>
+#include "support/base.h"
+#include "support/fs.h"
+#include "support/math_support.h"
+#include "support/string_support.h"
+#include "support/parser.h"
 
 #include "driving.h"
 #include "wed2route.h"
@@ -496,3 +497,5 @@ xlate_wedroutes(void) {
 
     closedir(d);
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

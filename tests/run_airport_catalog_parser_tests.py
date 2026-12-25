@@ -5,6 +5,7 @@ import hashlib
 import math
 import os
 from pathlib import Path
+from p5_product_projection import reverse_p5
 import platform
 import re
 import shutil
@@ -250,36 +251,65 @@ def main():
         subprocess.run([cxx, *flags, str(tests / "airport_catalog_parser_test.cpp"), str(src / "apt_parser.cpp"), str(src / "cifp_facts.cpp"), "-o", str(binary)], check=True)
         subprocess.run([str(binary)], check=True)
         assert subprocess.run([str(binary), str(work), "--facts"], capture_output=True).returncode != 0
+        mac = platform.system() == "Darwin"
+        cc = os.environ.get("CC", "cc")
+        common = ["-D_GNU_SOURCE", f"-DAPL={int(mac)}", "-DIBM=0", f"-DLIN={int(not mac)}", f"-I{REPO / 'src'}", f"-I{work}"]
+        # Compile the exact production gate hash, not a Python transcription,
+        # and verify it remains byte-identical to the reviewed BPB baseline.
+        gate_source = (REPO / "src/gate_route_cache.c").read_text()
+        gate = hash_source(gate_source)
+        baseline = subprocess.check_output(["git", "-C", str(REPO), "show", f"{BPB_PIN}:src/gate_route_cache.c"], text=True)
+        assert hash_source(reverse_p5("gate_route_cache.c", gate_source)) == hash_source(baseline), "production gate identity hash changed"
+        (work / "airport_catalog_parser_hash.inc").write_text(gate)
+        print(f"Production adapter SHA256 {sha(REPO / 'src/airport_catalog.cpp')}; gate hash source SHA256 {sha(work / 'airport_catalog_parser_hash.inc')}", flush=True)
+        hash_obj = work / "hash.o"
+        cflags = [f for f in flags if f != "-std=c++11"]
+        subprocess.run([cc, "-std=gnu11", *cflags, *common, "-c", str(tests / "airport_catalog_parser_hash.c"), "-o", str(hash_obj)], check=True)
+        support_objs = []
+        for module in ("geom", "math_support", "log"):
+            obj = work / (module + ".o")
+            subprocess.run([cc, "-std=gnu11", *cflags, *common, "-DDEBUG",
+                "-Wno-deprecated-declarations",
+                "-c", str(REPO / "src/support" / (module + ".c")), "-o", str(obj)], check=True)
+            support_objs.append(str(obj))
+        adapter = work / "parser-with-adapter"
+        subprocess.run([cxx, *flags, *common, "-DBPB_TEST_ADAPTER", str(tests / "airport_catalog_parser_test.cpp"), str(src / "apt_parser.cpp"), str(src / "cifp_facts.cpp"), str(REPO / "src/airport_catalog.cpp"), str(hash_obj), *support_objs, "-lm", "-o", str(adapter)], check=True)
+        root = work / "synthetic"
+        fixture = synthetic(root)
         if not options.legacy_dir:
-            print("Legacy differential not requested; use --legacy-dir and optionally --real-root")
+            paths, c, d, queries = fixture
+            args = [str(adapter), *map(str, paths), "--facts"]
+            for ident, file in sorted(selected(c, d).items()):
+                args += [ident, str(file)]
+            query_input = "".join(f"Q {a!r} {b!r}\n" for a, b in queries).encode()
+            output = subprocess.check_output(args, input=query_input).split(b"Q\t")
+            new = records(output[0])
+            hits = [list(records(part)) for part in output[1:]]
+            assert len(hits) == len(queries)
+            assert b"VGSI" not in new and b"RESTORE" in new and b"MULTI" in new
+            assert b"NOIFR" not in new and b"NEIGH" in new and b"REPARSE" not in new and b"ELEV" not in new
+            assert b"TCH" not in new and b"FUZZY" not in new and b"TCHFIX" in new and b"FREEZE" in new and b"RWDUP" in new and b"SIGNED" not in new
+            assert b"BOUNDAR" in new and b"DUP" in new and b"BADLAT" not in new
+            assert b"NEIGH" not in hits[0] and b"BOUNDAR" in hits[0]
+            assert hits[2] == [b"EQUAL1", b"EQUAL2"] and not hits[4] and not hits[-1]
+            assert hits[7] == [b"ULPEDGE"] and not hits[8]
+            print("Production adapter synthetic inventory and queries passed; legacy differential not requested")
             return
         library = options.legacy_dir.resolve()
         assert subprocess.check_output(["git", "-C", str(library), "rev-parse", "HEAD"], text=True).strip() == PIN
-        mac = platform.system() == "Darwin"
         archive = library / "qmake" / ("mac64" if mac else "lin64") / "libacfutils.a"
         iconv = library / "libiconv" / ("libiconv-mac-64" if mac else "libiconv-linux-64") / "lib/libiconv.a"
         assert archive.is_file() and iconv.is_file()
         print(f"Legacy pin {PIN}; archive SHA256 {sha(archive)}; airportdb.c SHA256 {sha(library / 'src/airportdb.c')}", flush=True)
         oracle = work / "oracle"
-        cc = os.environ.get("CC", "cc")
-        common = ["-D_GNU_SOURCE", f"-DAPL={int(mac)}", "-DIBM=0", f"-DLIN={int(not mac)}", "-D_LACF_WITHOUT_XPLM", f"-I{library / 'src'}", f"-I{REPO / 'src'}", f"-I{work}"]
         libs = [str(archive), str(iconv), "-lcurl" if mac else "-l:libcurl.so.4", "-lz", "-lm", "-pthread"]
-        # Compile the exact production gate hash, not a Python transcription,
-        # and verify it remains byte-identical to the reviewed BPB baseline.
-        gate = hash_source((REPO / "src/gate_route_cache.c").read_text())
-        baseline = subprocess.check_output(["git", "-C", str(REPO), "show", f"{BPB_PIN}:src/gate_route_cache.c"], text=True)
-        assert gate == hash_source(baseline), "production gate identity hash changed"
-        (work / "airport_catalog_parser_hash.inc").write_text(gate)
-        print(f"Production adapter SHA256 {sha(REPO / 'src/airport_catalog.cpp')}; gate hash source SHA256 {sha(work / 'airport_catalog_parser_hash.inc')}", flush=True)
-        hash_obj = work / "hash.o"
-        subprocess.run([cc, "-std=gnu11", *common, "-c", str(tests / "airport_catalog_parser_hash.c"), "-o", str(hash_obj)], check=True)
-        subprocess.run([cc, "-std=gnu11", *common, str(tests / "airport_catalog_parser_oracle.c"), str(hash_obj), *libs, "-o", str(oracle)], check=True)
-        adapter = work / "parser-with-adapter"
-        subprocess.run([cxx, *flags, *common, "-DBPB_TEST_ADAPTER", str(tests / "airport_catalog_parser_test.cpp"), str(src / "apt_parser.cpp"), str(src / "cifp_facts.cpp"), str(REPO / "src/airport_catalog.cpp"), str(hash_obj), *libs, "-o", str(adapter)], check=True)
-        root = work / "synthetic"
+        oracle_flags = [f for f in cflags if f.startswith("-fsanitize=")]
+        subprocess.run([cc, "-std=gnu11", *oracle_flags, *common, "-D_LACF_WITHOUT_XPLM",
+            f"-I{library / 'src'}", str(tests / "airport_catalog_parser_oracle.c"),
+            str(hash_obj), *libs, "-o", str(oracle)], check=True)
         failure = None
         try:
-            new, hits = differential(adapter, oracle, root, synthetic(root))
+            new, hits = differential(adapter, oracle, root, fixture)
             assert b"VGSI" not in new and b"RESTORE" in new and b"MULTI" in new
             assert b"NOIFR" not in new and b"NEIGH" in new and b"REPARSE" not in new and b"ELEV" not in new
             assert b"TCH" not in new and b"FUZZY" not in new and b"TCHFIX" in new and b"FREEZE" in new and b"RWDUP" in new and b"SIGNED" not in new

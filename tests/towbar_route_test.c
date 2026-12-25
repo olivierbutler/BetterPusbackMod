@@ -8,8 +8,8 @@
 #ifdef strlcpy
 #undef strlcpy
 #endif
-#include <acfutils/helpers.h>
-#include <acfutils/math.h>
+#include "support/base.h"
+#include "support/math_support.h"
 #include "driving.h"
 #include "towbar_kinematics.h"
 #include "towbar_route.h"
@@ -24,7 +24,6 @@ int bp_xp_ver = 12450;
 void log_impl(const char *file, int line, const char *fmt, ...)
 { (void)file; (void)line; (void)fmt; }
 void XPLMDebugString(const char *message) { (void)message; }
-#include "speed_geometry.inc"
 #include "speed_driving.inc"
 
 static void add(list_t *route, vect2_t *pos, double *hdg, bool back,

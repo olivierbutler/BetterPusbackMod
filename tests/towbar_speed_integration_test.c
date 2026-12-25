@@ -1,8 +1,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include <acfutils/helpers.h>
-#include <acfutils/math.h>
+#include "support/base.h"
+#include "support/math_support.h"
 #include "driving.h"
 #include "towbar_kinematics.h"
 #include "towbar_speed.h"
@@ -69,7 +69,9 @@ int main(void)
     bp.step = PB_STEP_PUSHING;
     assert(towbar_limit_speed(-2.22, 2) == -2.22);
     motion.bar_speed.pending_aircraft_m = .0005;
+    tug.bar.hold.holding = tug.bar.hold.zero_target = true;
     motion_discontinuity();
+    assert(!tug.bar.hold.holding && !tug.bar.hold.zero_target);
     assert(motion.reanchor && motion.bar_speed.pending_aircraft_m == 0);
     assert(!motion.bar_speed.observed && motion.bar_speed.direction == 0);
     motion_reset();

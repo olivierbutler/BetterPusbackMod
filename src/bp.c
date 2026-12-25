@@ -53,19 +53,20 @@
 #include <XPStandardWidgets.h>
 #include <XPLMPlugin.h>
 
-#include <acfutils/assert.h>
-#include <acfutils/dr.h>
-#include <acfutils/dr_cmd_reg.h>
-#include <acfutils/geom.h>
-#include <acfutils/glew.h>
-#include <acfutils/intl.h>
-#include <acfutils/math.h>
-#include <acfutils/list.h>
-#include <acfutils/perf.h>
-#include <acfutils/safe_alloc.h>
-#include <acfutils/time.h>
-#include <acfutils/wav.h>
-#include <acfutils/widget.h>
+#include "support/base.h"
+#include "support/dataref.h"
+#include "support/dataref_registry.h"
+#include "support/geom.h"
+#include "support/fs.h"
+#include "support/string_support.h"
+#include "support/parser.h"
+#include "support/glew.h"
+#include "support/translate.h"
+#include "support/math_support.h"
+#include "support/list.h"
+#include "support/clock.h"
+#include "support/audio.h"
+#include "support/widget.h"
 
 #include "bp.h"
 #include "bp_cam.h"
@@ -6991,3 +6992,5 @@ void acf_plg_fini(void)
     }
     acf_tracker_plg_exclude.exclusion_started = 0;
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

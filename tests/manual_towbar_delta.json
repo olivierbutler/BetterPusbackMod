@@ -67,6 +67,46 @@
     [
       "            break;\n        case PB_STEP_STARTING:\n            bp_hint_status_str = _(\"Push-back started\");\n            acf_plg_debut();\n            if (!slave_mode) {\n                dr_seti(&drs.override_steer, 1);\n",
       "            break;\n        case PB_STEP_STARTING:\n            bp_hint_status_str = _(\"Push-back started\");\n/* BP_TOWBAR_BEGIN */\n            if (!slave_mode && push_manual.active)\n                towbar_manual_begin();\n            if (is_towbar() && bp_ls.tug->bar.manual && motion.fault) {\n                motion_fault_hold();\n                break;\n            }\n/* BP_TOWBAR_END */\n            acf_plg_debut();\n            if (!slave_mode) {\n                dr_seti(&drs.override_steer, 1);\n"
+    ],
+    [
+      "        return B_FALSE;\n    bp_ls.tug->bar.manual = true;\n",
+      "        return B_FALSE;\n    if (!bp_ls.tug->bar.manual)\n        bp_ls.tug->bar.hold = (bp_bar_hold_t){0};\n    bp_ls.tug->bar.manual = true;\n"
+    ],
+    [
+      "            motion_fault(\"Towbar pushback stopped: shared cockpit connected\");\n        if (moving && !motion.reanchor && !motion.fault &&\n            !bp_bar_advance_mode(s, bp_bar_span(&tug->info->bar, s->pitch),\n                tug->info->rear_z - tug->info->bar.hitch_z,\n",
+      "            motion_fault(\"Towbar pushback stopped: shared cockpit connected\");\n        bool hold = false;\n        if (bp.step == PB_STEP_PUSHING && push_manual.active && s->manual &&\n            !motion.reanchor && !motion.fault && bp.d_t > 0) {\n            vect2_t pin = vect2_add(pos, vect2_scmul(new_dir, -bp.acf.nw_z));\n            hold = bp_bar_manual_hold(&s->hold, pin.x, pin.y, v, lateral,\n                bp.cur_pos.spd, BP_BAR_RAD(bp.d_pos.hdg) / bp.d_t, bp.d_t);\n            /* Consume the command even if this frame bypasses manual input\n             * (e.g. the landing/taxi light warning). */\n            s->hold.zero_target = false;\n        } else {\n            s->hold = (bp_bar_hold_t){0};\n        }\n        if (moving && !motion.reanchor && !motion.fault &&\n            !bp_bar_advance_observed(s, bp_bar_span(&tug->info->bar, s->pitch),\n                tug->info->rear_z - tug->info->bar.hitch_z,\n"
+    ],
+    [
+      "                BP_BAR_RAD(tug->veh.max_steer), BP_BAR_RAD(tug->info->bar.max_yaw),\n                v, lateral, BP_BAR_RAD(bp.d_pos.hdg), bp.d_t, s->manual)) {\n            s->sample_valid = false;\n            motion_fault(\"Towbar pushback stopped: articulation limit or invalid motion\");\n",
+      "                BP_BAR_RAD(tug->veh.max_steer), BP_BAR_RAD(tug->info->bar.max_yaw),\n                v, lateral, BP_BAR_RAD(bp.d_pos.hdg), bp.d_t, hold)) {\n            s->sample_valid = false;\n            s->hold = (bp_bar_hold_t){0};\n            motion_fault(\"Towbar pushback stopped: articulation limit or invalid motion\");\n"
+    ],
+    [
+      "    force_lim = FORCE_PER_TON * (dr_getf(&drs.acf_mass) / 1000);\n    bp_telem.command_active = B_TRUE;\n",
+      "    force_lim = FORCE_PER_TON * (dr_getf(&drs.acf_mass) / 1000);\n/* BP_TOWBAR_BEGIN */\n    /* towbar_update runs before manual input. Record only an accepted\n     * pilot target, never a reversal delay or a fault/stop command. */\n    if (push_manual.active && bp.step == PB_STEP_PUSHING && is_towbar() &&\n        bp_ls.tug->bar.attached && bp_ls.tug->bar.manual && !motion.fault &&\n        !motion.reanchor && !decelerating && bp.reverse_t == 0)\n        bp_ls.tug->bar.hold.zero_target = raw_targ_speed == 0;\n/* BP_TOWBAR_END */\n    bp_telem.command_active = B_TRUE;\n"
+    ],
+    [
+      "/* BP_TOWBAR_BEGIN */\n    if (is_towbar() && list_head(&bp.segs) != NULL)\n        bp_ls.tug->bar.manual = false;\n/* BP_TOWBAR_END */\n",
+      "/* BP_TOWBAR_BEGIN */\n    if (is_towbar() && list_head(&bp.segs) != NULL) {\n        bp_ls.tug->bar.manual = false;\n        bp_ls.tug->bar.hold = (bp_bar_hold_t){0};\n    }\n/* BP_TOWBAR_END */\n"
+    ],
+    [
+      "        bp.step < PB_STEP_STOPPING) {\n        /* A new accepted manual start supersedes a pending Stop. */\n",
+      "        bp.step < PB_STEP_STOPPING) {\n        bp_ls.tug->bar.hold = (bp_bar_hold_t){0};\n        /* A new accepted manual start supersedes a pending Stop. */\n"
+    ],
+    [
+      "/* BP_TOWBAR_BEGIN */\n    if (is_towbar() && bp_ls.tug->bar.manual)\n        bp_ls.tug->bar.request = 0;\n/* BP_TOWBAR_END */\n",
+      "/* BP_TOWBAR_BEGIN */\n    if (is_towbar() && bp_ls.tug->bar.manual) {\n        bp_ls.tug->bar.request = 0;\n        bp_ls.tug->bar.hold = (bp_bar_hold_t){0};\n    }\n/* BP_TOWBAR_END */\n"
+    ],
+    [
+      "            s->manual = false;\n            if (bp.reconnect) {\n",
+      "            s->manual = false;\n            s->hold = (bp_bar_hold_t){0};\n            if (bp.reconnect) {\n"
+    ],
+    [
+      "    }\n    else\n        bp_ls.tug->bar.manual = false;\n/* BP_TOWBAR_END */\n",
+      "    }\n    else {\n        bp_ls.tug->bar.manual = false;\n        bp_ls.tug->bar.hold = (bp_bar_hold_t){0};\n    }\n/* BP_TOWBAR_END */\n"
+    ],
+    [
+      "{\n    motion.reanchor = B_TRUE;\n",
+      "{\n/* BP_TOWBAR_BEGIN */\n    if (is_towbar())\n        bp_ls.tug->bar.hold = (bp_bar_hold_t){0};\n/* BP_TOWBAR_END */\n    motion.reanchor = B_TRUE;\n"
     ]
   ],
   "src/towbar_kinematics.h": [
@@ -101,6 +141,22 @@
     [
       "        s.speed = u;\n        s.a += (w - yaw_rate) * h;\n        s.b += (omega - w) * h;\n    }\n    *state = s;\n    return true;\n}\n\n#endif\n",
       "        s.speed = u;\n        s.a += (w - yaw_rate) * h;\n        s.b += (omega - w) * h;\n        if (manual && (!isfinite(s.a) || !isfinite(s.b) ||\n            !isfinite(s.steer) || !isfinite(omega) ||\n            fabs(s.a) > max_nose + 1e-8 || fabs(s.b) >= max_yaw ||\n            fabs(s.steer) > max_steer + 1e-8))\n            return false;\n    }\n    *state = s;\n    return true;\n}\n\nstatic inline bool\nbp_bar_advance(bp_bar_state_t *state, double span, double d, double wa,\n    double wt, double max_nose, double max_steer, double max_yaw,\n    double v, double lateral, double aircraft_delta, double dt)\n{\n    return bp_bar_advance_mode(state, span, d, wa, wt, max_nose, max_steer,\n        max_yaw, v, lateral, aircraft_delta, dt, false);\n}\n\n#endif\n"
+    ],
+    [
+      "\ntypedef struct {\n",
+      "\ntypedef struct {\n    bool zero_target, holding, rearming, qualifying;\n    double pin_x, pin_z, elapsed;\n} bp_bar_hold_t;\n\ntypedef struct {\n"
+    ],
+    [
+      "    bool manual;\n    double a, b, request, pitch, steer, speed;\n",
+      "    bool manual;\n    bp_bar_hold_t hold;\n    double a, b, request, pitch, steer, speed;\n"
+    ],
+    [
+      "\nstatic inline double\n",
+      "\n/* Use a fixed world-space pin, not a rolling average: slow travel must\n * eventually leave the hold even if every individual sample looks idle. */\nstatic inline bool\nbp_bar_manual_hold(bp_bar_hold_t *hold, double x, double z, double v,\n    double lateral, double aircraft_speed, double yaw_rate, double dt)\n{\n    if (!hold->zero_target || !isfinite(x) || !isfinite(z) ||\n        !isfinite(v) || !isfinite(lateral) ||\n        !isfinite(aircraft_speed) || !isfinite(yaw_rate) ||\n        !isfinite(dt) || dt <= 0 || dt > 0.1) {\n        *hold = (bp_bar_hold_t){0};\n        return false;\n    }\n    double distance = hypot(x - hold->pin_x, z - hold->pin_z);\n    if (fabs(v) >= 0.075 || fabs(lateral) > 0.05 ||\n        fabs(aircraft_speed) >= 0.05 || fabs(yaw_rate) >= BP_BAR_RAD(0.30) ||\n        (hold->holding && distance > 0.012)) {\n        hold->rearming |= hold->holding;\n        hold->holding = hold->qualifying = false;\n        return false;\n    }\n    if (hold->holding)\n        return true;\n    if (hold->rearming) {\n        if (!hold->qualifying || distance > 0.00075) {\n            hold->pin_x = x;\n            hold->pin_z = z;\n            hold->elapsed = 0;\n            hold->qualifying = true;\n            return false;\n        }\n        hold->elapsed += dt;\n        if (hold->elapsed < 0.25)\n            return false;\n        /* Bound net drift over the whole window, not just the final\n         * velocity sample: a single dropout must not rearm on creep. */\n        if (distance > 0.00025) {\n            hold->qualifying = false;\n            return false;\n        }\n        if (fabs(v) >= 0.001 || fabs(aircraft_speed) >= 0.001)\n            return false;\n    }\n    if (fabs(v) >= 0.005 || fabs(aircraft_speed) >= 0.005)\n        return false;\n    *hold = (bp_bar_hold_t){.zero_target = true, .holding = true,\n        .pin_x = x, .pin_z = z};\n    return true;\n}\n\nstatic inline double\n"
+    ],
+    [
+      "\nstatic inline bool\n",
+      "\nstatic inline bool\nbp_bar_advance_observed(bp_bar_state_t *state, double span, double d,\n    double wa, double wt, double max_nose, double max_steer, double max_yaw,\n    double v, double lateral, double aircraft_delta, double dt, bool hold)\n{\n    /* A hold must never mask a fault in the measured moving geometry.\n     * Only commit the stationary solution after the raw step succeeds. */\n    bp_bar_state_t measured = *state;\n    if (!bp_bar_advance_mode(&measured, span, d, wa, wt, max_nose,\n        max_steer, max_yaw, v, lateral, aircraft_delta, dt, state->manual))\n        return false;\n    if (hold && state->manual && fabs(v) >= 0.005)\n        return bp_bar_advance_mode(state, span, d, wa, wt, max_nose,\n            max_steer, max_yaw, 0, lateral, aircraft_delta, dt, true);\n    *state = measured;\n    return true;\n}\n\nstatic inline bool\n"
     ]
   ]
 }

@@ -20,7 +20,7 @@
 #ifndef    _CFG_H_
 #define    _CFG_H_
 
-#include <acfutils/conf.h>
+#include "support/config.h"
 
 #ifdef    __cplusplus
 extern "C" {
@@ -109,3 +109,5 @@ void cfg_cleanup(void);
 
 
 #endif    /* _CFG_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

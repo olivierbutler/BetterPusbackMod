@@ -25,10 +25,10 @@
 #include <XPLMDefs.h>
 #include <XPLMUtilities.h>
 
-#include <acfutils/avl.h>
+#include "support/avl.h"
 #include "airport_catalog.h"
-#include <acfutils/geom.h>
-#include <acfutils/list.h>
+#include "support/geom.h"
+#include "support/list.h"
 
 #include "interface_mode.h"
 
@@ -117,3 +117,5 @@ void disable_replanning(void);
 #endif
 
 #endif    /* _BP_XPLANE_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

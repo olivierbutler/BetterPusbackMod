@@ -15,11 +15,7 @@ args = parser.parse_args()
 src = repo / "src"
 cat = src / "airport_catalog"
 mac = sys.platform == "darwin"
-lib = Path(os.environ.get("BPB_TEST_LIBACFUTILS", repo.parent / "libacfutils"))
-archive_name = f"qmake/{'mac64' if mac else 'lin64'}/libacfutils.a"
-archive = lib / archive_name
-iconv = lib / f"libiconv/libiconv-{'mac' if mac else 'linux'}-64/lib/libiconv.a"
-assert archive.is_file() and iconv.is_file(), "Set BPB_TEST_LIBACFUTILS to the pinned built library"
+platform_flags = [f"-DAPL={int(mac)}", "-DIBM=0", f"-DLIN={int(not mac)}"]
 
 def put(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -34,12 +30,18 @@ with tempfile.TemporaryDirectory(prefix="bpb-full-cache-inprocess-") as tmp:
     common = [str(cat / f"{name}.cpp") for name in
               ("cache_store", "source_io", "input_plan", "apt_parser", "cifp_facts")]
     dl = [] if mac else ["-ldl"]
-    subprocess.run([*flags, *common, f"-DAPL={int(mac)}", "-DIBM=0",
-        f"-DLIN={int(not mac)}", "-D_LACF_WITHOUT_XPLM", f"-I{lib / 'src'}",
+    objects = []
+    for module in ("geom", "math_support", "log"):
+        obj = directory / (module + ".o")
+        subprocess.run([os.environ.get("CC", "cc"), "-std=gnu11", "-O2",
+            "-Wall", "-Wextra", "-Werror", "-Wno-deprecated-declarations",
+            "-DDEBUG", *platform_flags,
+            "-c", str(src / "support" / (module + ".c")), "-o", str(obj)], check=True)
+        objects.append(str(obj))
+    subprocess.run([*flags, *common, *platform_flags,
         str(src / "airport_cache_service.cpp"), str(src / "airport_catalog.cpp"),
         str(repo / "tests/airport_catalog_inprocess_test.cpp"),
-        str(archive), str(iconv), "-lcurl" if mac else "-l:libcurl.so.4",
-        "-lz", "-lm", *dl, "-o", str(driver)], check=True)
+        *objects, "-lm", *dl, "-o", str(driver)], check=True)
     root = directory / "XP root"
     apt = root / "Global Scenery/Global Airports/Earth nav data/apt.dat"
     data = ("I\n1200 test\n1 100 0 0 KAAA Test\n"

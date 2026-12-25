@@ -80,11 +80,12 @@ assert 'conf_set_b(bp_conf, "disco_when_done", disco_when_done)' not in settings
 assert 'conf_get_b_per_acf((char *)"disco_when_done", &disco_when_done)' in function(
     config, "SettingsWindow::initPerAircraftSettings")
 camera = (repo / "src/bp_cam.c").read_text()
+from route_feasibility_source import catalog_ids
 for msgid in (
     "Legacy route recall", "Fast Ground Handling", "Release brake pedals",
     "Waiting for brake pedals to be released (or abort pushback)"
 ):
-    assert msgid in (repo / "data/po/strings.pot").read_text(), msgid
+    assert msgid in catalog_ids(repo / "data/po/strings.pot"), msgid
 assert "bp_get_interface_mode" not in function(camera, "bp_cam_start")
 assert "bp_fast_ground_handling" not in function(camera, "bp_cam_start")
 

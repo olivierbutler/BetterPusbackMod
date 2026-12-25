@@ -19,7 +19,7 @@
 #ifndef    _ACF_OUTLINE_H_
 #define    _ACF_OUTLINE_H_
 
-#include <acfutils/geom.h>
+#include "support/geom.h"
 
 #ifdef    __cplusplus
 extern "C" {
@@ -42,3 +42,5 @@ void acf_outline_free(acf_outline_t *outline);
 #endif
 
 #endif    /* _ACF_OUTLINE_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

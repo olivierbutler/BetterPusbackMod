@@ -21,7 +21,7 @@
 
 #include <stdint.h>
 
-#include <acfutils/types.h>
+#include "support/base.h"
 
 #ifdef    __cplusplus
 extern "C" {
@@ -77,3 +77,5 @@ void msg_get_caption_state(msg_caption_state_t *state);
 #endif
 
 #endif    /* _MSG_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

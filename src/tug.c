@@ -27,16 +27,17 @@
 #include <XPLMUtilities.h>
 #include <XPLMPlugin.h>
 
-#include <acfutils/assert.h>
-#include <acfutils/conf.h>
-#include <acfutils/crc64.h>
-#include <acfutils/glew.h>
-#include <acfutils/helpers.h>
-#include <acfutils/math.h>
-#include <acfutils/safe_alloc.h>
-#include <acfutils/time.h>
+#include "support/base.h"
+#include "support/config.h"
+#include "support/rng.h"
+#include "support/glew.h"
+#include "support/fs.h"
+#include "support/string_support.h"
+#include "support/parser.h"
+#include "support/math_support.h"
+#include "support/clock.h"
 /* BP_TUG_SELECTION_BEGIN */
-#include <acfutils/intl.h>
+#include "support/translate.h"
 /* BP_TUG_SELECTION_END */
 
 #include "cfg.h"
@@ -2059,3 +2060,5 @@ void
 tug_set_lift_in_transit(bool_t flag) {
     anim[ANIM_LIFT_IN_TRANSIT].value = flag;
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

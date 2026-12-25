@@ -43,16 +43,16 @@
 #include <XPLMProcessing.h>
 #include <XPLMPlugin.h>
 
-#include <acfutils/assert.h>
-#include <acfutils/dr.h>
-#include <acfutils/geom.h>
-#include <acfutils/glew.h>
-#include <acfutils/intl.h>
-#include <acfutils/math.h>
-#include <acfutils/list.h>
-#include <acfutils/safe_alloc.h>
-#include <acfutils/time.h>
-#include <acfutils/wav.h>
+#include "support/base.h"
+#include "support/dataref.h"
+#include "support/geom.h"
+#include "support/fs.h"
+#include "support/glew.h"
+#include "support/translate.h"
+#include "support/math_support.h"
+#include "support/list.h"
+#include "support/clock.h"
+#include "support/audio.h"
 
 #include <cglm/cglm.h>
 
@@ -2930,3 +2930,5 @@ void eye_track_fini(void)
         }
     }
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

@@ -9,7 +9,7 @@
 #include <thread>
 #if defined(__MINGW32__) && !defined(_GLIBCXX_HAS_GTHREADS)
 #define MINGW_STDTHREAD_NO_STDLIB_REDEFINITION
-#include "../../libacfutils/mingw-std-threads/mingw.thread.h"
+#include <mingw.thread.h>
 #undef MINGW_STDTHREAD_NO_STDLIB_REDEFINITION
 #endif
 #include <sys/stat.h>
@@ -406,3 +406,5 @@ void bp_trace_submit(const char *xpdir, const char *version, const char *tug,
     s.sample.step_name = s.sample.segment_type = s.sample.motion_fault_reason = nullptr;
     head.store(h + 1, std::memory_order_release);
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

@@ -17,7 +17,7 @@
 
 #include <stdio.h>
 
-#include <acfutils/types.h>
+#include "support/base.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -165,3 +165,5 @@ void bp_telemetry_close(bp_telemetry_t *telemetry);
 #endif
 
 #endif /* _TELEMETRY_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

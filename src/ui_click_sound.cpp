@@ -5,7 +5,7 @@
 #include <XPLMDataAccess.h>
 #include <XPLMSound.h>
 #include <XPLMUtilities.h>
-#include <acfutils/conf.h>
+#include "support/config.h"
 #include "cfg.h"
 #include "ui_click_sound.h"
 
@@ -105,3 +105,5 @@ void bp_ui_click_fini()
     set_volume = nullptr;
     sound_on = nullptr;
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

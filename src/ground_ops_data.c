@@ -8,7 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <acfutils/intl.h>
+#include "support/translate.h"
 #include "ground_ops_data.h"
 
 #define MPS_TO_KNOTS 1.9438444924406
@@ -506,3 +506,5 @@ ground_ops_data_format(const ground_ops_data_snapshot_t *snapshot,
             _("Current"));
     }
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

@@ -31,7 +31,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
-#include <acfutils/types.h>
+#include "support/base.h"
 
 #ifdef	__cplusplus
 extern "C" {
@@ -49,3 +49,5 @@ const char *ft_err2str(FT_Error err);
 #endif
 
 #endif	/* _XRAAS_TEXT_RENDERING_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */
