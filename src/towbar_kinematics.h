@@ -18,13 +18,69 @@ typedef struct {
 } bp_bar_geometry_t;
 
 typedef struct {
+    bool zero_target, holding, rearming, qualifying;
+    double pin_x, pin_z, elapsed;
+} bp_bar_hold_t;
+
+typedef struct {
     bool attached, stopping, path_active, sample_valid;
     bool manual;
+    bp_bar_hold_t hold;
     double a, b, request, pitch, steer, speed;
     double stop_started, stop_distance, approach_pitch, approach_distance;
     double release_b, release_pitch;
     double tractor_curvature;
 } bp_bar_state_t;
+
+/* Use a fixed world-space pin, not a rolling average: slow travel must
+ * eventually leave the hold even if every individual sample looks idle. */
+static inline bool
+bp_bar_manual_hold(bp_bar_hold_t *hold, double x, double z, double v,
+    double lateral, double aircraft_speed, double yaw_rate, double dt)
+{
+    if (!hold->zero_target || !isfinite(x) || !isfinite(z) ||
+        !isfinite(v) || !isfinite(lateral) ||
+        !isfinite(aircraft_speed) || !isfinite(yaw_rate) ||
+        !isfinite(dt) || dt <= 0 || dt > 0.1) {
+        *hold = (bp_bar_hold_t){0};
+        return false;
+    }
+    double distance = hypot(x - hold->pin_x, z - hold->pin_z);
+    if (fabs(v) >= 0.075 || fabs(lateral) > 0.05 ||
+        fabs(aircraft_speed) >= 0.05 || fabs(yaw_rate) >= BP_BAR_RAD(0.30) ||
+        (hold->holding && distance > 0.012)) {
+        hold->rearming |= hold->holding;
+        hold->holding = hold->qualifying = false;
+        return false;
+    }
+    if (hold->holding)
+        return true;
+    if (hold->rearming) {
+        if (!hold->qualifying || distance > 0.00075) {
+            hold->pin_x = x;
+            hold->pin_z = z;
+            hold->elapsed = 0;
+            hold->qualifying = true;
+            return false;
+        }
+        hold->elapsed += dt;
+        if (hold->elapsed < 0.25)
+            return false;
+        /* Bound net drift over the whole window, not just the final
+         * velocity sample: a single dropout must not rearm on creep. */
+        if (distance > 0.00025) {
+            hold->qualifying = false;
+            return false;
+        }
+        if (fabs(v) >= 0.001 || fabs(aircraft_speed) >= 0.001)
+            return false;
+    }
+    if (fabs(v) >= 0.005 || fabs(aircraft_speed) >= 0.005)
+        return false;
+    *hold = (bp_bar_hold_t){.zero_target = true, .holding = true,
+        .pin_x = x, .pin_z = z};
+    return true;
+}
 
 static inline double
 bp_bar_clamp(double x, double lo, double hi)
@@ -279,6 +335,24 @@ bp_bar_advance_mode(bp_bar_state_t *state, double span, double d, double wa,
             return false;
     }
     *state = s;
+    return true;
+}
+
+static inline bool
+bp_bar_advance_observed(bp_bar_state_t *state, double span, double d,
+    double wa, double wt, double max_nose, double max_steer, double max_yaw,
+    double v, double lateral, double aircraft_delta, double dt, bool hold)
+{
+    /* A hold must never mask a fault in the measured moving geometry.
+     * Only commit the stationary solution after the raw step succeeds. */
+    bp_bar_state_t measured = *state;
+    if (!bp_bar_advance_mode(&measured, span, d, wa, wt, max_nose,
+        max_steer, max_yaw, v, lateral, aircraft_delta, dt, state->manual))
+        return false;
+    if (hold && state->manual && fabs(v) >= 0.005)
+        return bp_bar_advance_mode(state, span, d, wa, wt, max_nose,
+            max_steer, max_yaw, 0, lateral, aircraft_delta, dt, true);
+    *state = measured;
     return true;
 }
 
