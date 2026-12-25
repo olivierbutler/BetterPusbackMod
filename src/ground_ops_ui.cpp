@@ -26,7 +26,7 @@
 #include <acfutils/time.h>
 #include <acfutils/intl.h>
 
-#include "ImgWindow/xp_img_window.h"
+#include "xp_img_window.h"
 #include "bp.h"
 #include "cfg.h"
 #include "emergency_tow.h"
@@ -619,17 +619,42 @@ public:
     }
 
 protected:
-    void constrainWindowDrag(int x, int y, int &left, int &top,
-        int &right, int &bottom) override
+    void onMoveStart() override
     {
+        int mx = 0, my = 0;
+        XPLMGetMouseLocationGlobal(&mx, &my);
+        pointer_down_x = mx;
+        pointer_down_y = my;
+        pointer_travel_px = 0;
+        pointer_down_tracked = true;
+    }
+
+    void onMoveDrag() override
+    {
+        int mx = 0, my = 0;
+        XPLMGetMouseLocationGlobal(&mx, &my);
+        if (pointer_down_tracked) {
+            pointer_travel_px = std::max(pointer_travel_px,
+                std::max(std::abs(mx - pointer_down_x),
+                    std::abs(my - pointer_down_y)));
+        }
+
+        int left = 0, top = 0, right = 0, bottom = 0;
+        GetWindowGeometry(left, top, right, bottom);
         MonitorCollection collection = collect_monitors(false);
-        ground_ops_rect_t pointer = {x, y, x, y};
+        ground_ops_rect_t pointer = {mx, my, mx, my};
         const ground_ops_monitor_t *monitor = rect_monitor(pointer, collection);
-        if (monitor == nullptr) return;
+        if (monitor == nullptr)
+            return;
         ground_ops_rect_t rect = {left, top, right, bottom};
         ground_ops_rect_clamp(&rect, monitor, 0);
-        left = rect.left; top = rect.top; right = rect.right; bottom = rect.bottom;
+        if (rect.left != left || rect.top != top ||
+            rect.right != right || rect.bottom != bottom) {
+            SetWindowGeometry(rect.left, rect.top, rect.right, rect.bottom);
+        }
     }
+
+    int pointerTravelPixels() const { return pointer_travel_px; }
 
     ImGuiWindowFlags_ beforeBegin() override
     {
@@ -645,9 +670,10 @@ protected:
     void buildInterface() override
     {
         uint64_t started = microclock();
+        update_pointer_travel();
 
         if (use_chinese_font) {
-            ImGui::PushFont(ImgWindow::fontChinese);
+            ImGui::PushFont(XPImgWindow::fontChinese, 0.0f);
         }
         if (current_presentation == GROUND_OPS_PRESENTATION_PANEL)
             draw_panel();
@@ -667,12 +693,40 @@ private:
     ground_ops_rect_t orb_press_rect = {};
     ground_ops_dwell_t collapse_dwell = {};
     bool hover_needs_leave = true;
+    int pointer_down_x = 0;
+    int pointer_down_y = 0;
+    int pointer_travel_px = 0;
+    bool pointer_down_tracked = false;
+
+    void update_pointer_travel()
+    {
+        int mx = 0, my = 0;
+        if (ImGui::IsMouseClicked(0)) {
+            XPLMGetMouseLocationGlobal(&mx, &my);
+            pointer_down_x = mx;
+            pointer_down_y = my;
+            pointer_travel_px = 0;
+            pointer_down_tracked = true;
+        } else if (pointer_down_tracked &&
+            (ImGui::IsMouseDown(0) || ImGui::IsMouseReleased(0))) {
+            XPLMGetMouseLocationGlobal(&mx, &my);
+            pointer_travel_px = std::max(pointer_travel_px,
+                std::max(std::abs(mx - pointer_down_x),
+                    std::abs(my - pointer_down_y)));
+            if (ImGui::IsMouseReleased(0))
+                pointer_down_tracked = false;
+        } else if (!ImGui::IsMouseDown(0)) {
+            pointer_down_tracked = false;
+        }
+    }
 
     void reset_interaction()
     {
         orb_press_active = false;
         collapse_dwell = {};
         hover_needs_leave = true;
+        pointer_travel_px = 0;
+        pointer_down_tracked = false;
     }
 
     static float scaled(float value)
@@ -691,42 +745,20 @@ private:
 
         ground_ops_presentation_size(current_presentation, &width, &height);
         SetWindowResizingLimits(width, height, width, height);
-        if (current_presentation == GROUND_OPS_PRESENTATION_ORB)
-            SetWindowDragArea(0, 0, width, height);
-        else
-            SetWindowDragArea(0, 0, width - ground_ops_scaled_pixels(90),
-                ground_ops_scaled_pixels(45));
+        // Allow left-drag anywhere on the panel or compact rail (all interactive
+        // buttons guard clicks with pointerTravelPixels() <= drag threshold),
+        // alongside native ImgWindow right-drag movement.
+        SetWindowDragArea(0, 0, width, height);
     }
 
     static void tooltip(const char *message)
     {
-        constexpr ImGuiHoveredFlags hover_flags =
-            ImGuiHoveredFlags_Stationary |
-            ImGuiHoveredFlags_DelayNormal |
-            ImGuiHoveredFlags_NoSharedDelay |
-            ImGuiHoveredFlags_NoNavOverride;
-
-        if (message == nullptr || message[0] == '\0' ||
-            !ImGui::IsItemHovered(hover_flags))
+        if (message == nullptr || message[0] == '\0')
             return;
-        ImVec2 window_pos = ImGui::GetWindowPos();
-        ImVec2 window_size = ImGui::GetWindowSize();
-        float wrap_width = scaled(220.0f);
-        bool inside_panel = window_size.x >=
-            scaled(GROUND_OPS_PANEL_WIDTH - 1.0f);
-
-        if (inside_panel) {
-            wrap_width = window_size.x - scaled(32.0f);
-            ImGui::SetNextWindowPos(ImVec2(window_pos.x + scaled(8.0f),
-                window_pos.y + scaled(48.0f)), ImGuiCond_Always);
-        }
-        ImGui::SetNextWindowSizeConstraints(ImVec2(scaled(80.0f), 0),
-            ImVec2(wrap_width + scaled(16.0f), FLT_MAX));
-        ImGui::BeginTooltip();
-        ImGui::PushTextWrapPos(wrap_width);
-        ImGui::TextUnformatted(message);
-        ImGui::PopTextWrapPos();
-        ImGui::EndTooltip();
+        ImGui::TimedTooltip::TooltipConfig cfg =
+            ImGui::TimedTooltip::GetCurrentTooltipConfig();
+        cfg.default_wrap_width = scaled(220.0f);
+        ImGui::TimedTooltip::Text(&cfg, "%s", message);
     }
 
     static float fit_text_size(float preferred_size, float minimum_size,
@@ -809,6 +841,7 @@ private:
         ImGui::SetCursorPos(point(x, y));
         bool pressed = ImGui::InvisibleButton(id, size) &&
             pointerTravelPixels() <= ground_ops_scaled_pixels(GROUND_OPS_CLICK_DRAG_THRESHOLD);
+        ImGui::AttachItemCursor();
         if (ImGui::IsItemHovered() || ImGui::IsItemActive())
             draw->AddRectFilled(point(x, y),
                 ImVec2(scaled(x) + size.x, scaled(y) + size.y),
@@ -877,6 +910,7 @@ private:
         ImGui::SetCursorPos(point(x, y));
         bool pressed = ImGui::InvisibleButton(id, size) &&
             pointerTravelPixels() <= ground_ops_scaled_pixels(GROUND_OPS_CLICK_DRAG_THRESHOLD);
+        ImGui::AttachItemCursor();
         ImGuiID feedback_id = ImGui::GetID(id);
         if (pressed) {
             ImGui::GetStateStorage()->SetFloat(feedback_id, static_cast<float>(ImGui::GetTime() + 0.18));
@@ -1001,6 +1035,7 @@ private:
         ImGui::SetCursorPos(point(0, 0));
         bool pressed = ImGui::InvisibleButton("##ground_ops_stage_rail",
             point(GROUND_OPS_ORB_WIDTH, GROUND_OPS_ORB_HEIGHT));
+        ImGui::AttachItemCursor();
         if (ImGui::IsItemActivated()) {
             orb_press_active = true;
             orb_press_rect = to_rect(GetCurrentWindowGeometry());
@@ -1158,6 +1193,7 @@ private:
             bp_ui_click_play();
             queue_action(UiAction::ShowOrb);
         }
+        ImGui::AttachItemCursor();
         tooltip(_("Click the progress rail to collapse Ground Operations"));
 
         draw->AddRectFilled(point(73, 116), point(108, 151), blue_panel,

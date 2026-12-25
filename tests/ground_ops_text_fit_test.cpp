@@ -19,8 +19,16 @@ static void check(ImFont *font, float scale, const char *field, const char *text
             field, scale, text, measured.x, measured.y, width * scale, height * scale);
         assert(false);
     }
-    for (const unsigned char *c = reinterpret_cast<const unsigned char *>(text); *c; ++c)
-        if (*c >= 32) assert(font->FindGlyphNoFallback(*c) != nullptr);
+    for (const unsigned char *c = reinterpret_cast<const unsigned char *>(text); *c; ++c) {
+        if (*c >= 32) {
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19200)
+            ImFontBaked *baked = font->GetFontBaked(size * scale);
+            assert(baked != nullptr && baked->FindGlyphNoFallback(*c) != nullptr);
+#else
+            assert(font->FindGlyphNoFallback(*c) != nullptr);
+#endif
+        }
+    }
     ++checks;
 }
 
@@ -29,8 +37,21 @@ int main(int argc, char **argv)
     ImGui::CreateContext();
     ImFontAtlas *atlas = ImGui::GetIO().Fonts;
     ImFont *font = argc > 1 ? atlas->AddFontFromFileTTF(argv[1], 17, nullptr,
-        atlas->GetGlyphRangesCyrillic()) : atlas->AddFontDefault();
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19200)
+        nullptr
+#else
+        atlas->GetGlyphRangesCyrillic()
+#endif
+        ) : atlas->AddFontDefault();
+#if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19200)
+    assert(font != nullptr);
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    ImGui::GetIO().DisplaySize = ImVec2(1280.0f, 720.0f);
+    ImGui::NewFrame();
+#else
     assert(font != nullptr && atlas->Build());
+#endif
     /* Windows/Linux and macOS platform scales at Standard, Large and
      * Extra-large user-selected sizes. */
     for (float scale : {1.0f, 1.25f, 1.5f, 1.35f, 1.6875f, 2.025f}) {

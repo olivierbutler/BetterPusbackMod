@@ -2,7 +2,7 @@
  * Shared lifetime for the plugin's XPImgWindow/ImGui font resources.
  */
 
-#include "ImgWindow/xp_img_window.h"
+#include "xp_img_window.h"
 #include "ui_runtime.h"
 #include "xplane.h"
 
