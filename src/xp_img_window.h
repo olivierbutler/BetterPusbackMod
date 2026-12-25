@@ -195,17 +195,21 @@ enum WndStyle
 {
     WND_STYLE_NONE = 0, ///< unknown, not yet set style
     WND_STYLE_SOLID,    ///< solid window like settings
-    WND_STYLE_HUD,      ///< HUD-like window, transparent, lower layer in wnd-hierarchie
+    WND_STYLE_HUD,      ///< HUD-like self-decorated floating window
+    WND_STYLE_CHROME,   ///< self-decorated resizable window (e.g. ImGee WindowChrome)
 };
 
 inline XPLMWindowDecoration toDeco(WndStyle _s)
 {
-    return _s == WND_STYLE_HUD ? /*xplm_WindowDecorationSelfDecoratedResizable*/ xplm_WindowDecorationSelfDecorated : xplm_WindowDecorationRoundRectangle;
+    if (_s == WND_STYLE_CHROME)
+        return xplm_WindowDecorationSelfDecoratedResizable;
+    return _s == WND_STYLE_HUD ? xplm_WindowDecorationSelfDecorated : xplm_WindowDecorationRoundRectangle;
 }
 
 inline XPLMWindowLayer toLayer(WndStyle _s)
 {
-    return _s == WND_STYLE_HUD ? xplm_WindowLayerFlightOverlay : xplm_WindowLayerFloatingWindows;
+    (void)_s;
+    return xplm_WindowLayerFloatingWindows;
 }
 
 class XPImgWindow : public ImgWindow

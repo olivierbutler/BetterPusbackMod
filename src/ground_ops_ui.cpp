@@ -745,11 +745,10 @@ private:
 
         ground_ops_presentation_size(current_presentation, &width, &height);
         SetWindowResizingLimits(width, height, width, height);
-        if (current_presentation == GROUND_OPS_PRESENTATION_ORB)
-            SetWindowDragArea(0, 0, width, height);
-        else
-            SetWindowDragArea(0, 0, width - ground_ops_scaled_pixels(90),
-                ground_ops_scaled_pixels(45));
+        // Allow left-drag anywhere on the panel or compact rail (all interactive
+        // buttons guard clicks with pointerTravelPixels() <= drag threshold),
+        // alongside native ImgWindow right-drag movement.
+        SetWindowDragArea(0, 0, width, height);
     }
 
     static void tooltip(const char *message)
@@ -842,6 +841,7 @@ private:
         ImGui::SetCursorPos(point(x, y));
         bool pressed = ImGui::InvisibleButton(id, size) &&
             pointerTravelPixels() <= ground_ops_scaled_pixels(GROUND_OPS_CLICK_DRAG_THRESHOLD);
+        ImGui::AttachItemCursor();
         if (ImGui::IsItemHovered() || ImGui::IsItemActive())
             draw->AddRectFilled(point(x, y),
                 ImVec2(scaled(x) + size.x, scaled(y) + size.y),
@@ -910,6 +910,7 @@ private:
         ImGui::SetCursorPos(point(x, y));
         bool pressed = ImGui::InvisibleButton(id, size) &&
             pointerTravelPixels() <= ground_ops_scaled_pixels(GROUND_OPS_CLICK_DRAG_THRESHOLD);
+        ImGui::AttachItemCursor();
         ImGuiID feedback_id = ImGui::GetID(id);
         if (pressed) {
             ImGui::GetStateStorage()->SetFloat(feedback_id, static_cast<float>(ImGui::GetTime() + 0.18));
@@ -1034,6 +1035,7 @@ private:
         ImGui::SetCursorPos(point(0, 0));
         bool pressed = ImGui::InvisibleButton("##ground_ops_stage_rail",
             point(GROUND_OPS_ORB_WIDTH, GROUND_OPS_ORB_HEIGHT));
+        ImGui::AttachItemCursor();
         if (ImGui::IsItemActivated()) {
             orb_press_active = true;
             orb_press_rect = to_rect(GetCurrentWindowGeometry());
@@ -1191,6 +1193,7 @@ private:
             bp_ui_click_play();
             queue_action(UiAction::ShowOrb);
         }
+        ImGui::AttachItemCursor();
         tooltip(_("Click the progress rail to collapse Ground Operations"));
 
         draw->AddRectFilled(point(73, 116), point(108, 151), blue_panel,

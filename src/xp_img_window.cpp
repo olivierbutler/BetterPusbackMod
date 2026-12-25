@@ -134,7 +134,7 @@ namespace ImGui {
 XPImgWindow::XPImgWindow(WndMode _mode, WndStyle _style, WndRect _initPos) :
 	ImgWindow(_initPos.left(), _initPos.top(),
 		_initPos.right(), _initPos.bottom(),
-		toDeco(_style), toLayer(_style)),
+		toDeco(_style), toLayer(_style), true),
 	wndStyle(_style),
 	rectFloat(_initPos),
 	mIsVREnabled("sim/graphics/VR/enabled") {
