@@ -15,8 +15,8 @@
 #ifndef _WING_WALKER_H_
 #define _WING_WALKER_H_
 
-#include <acfutils/geom.h>
-#include <acfutils/types.h>
+#include "support/geom.h"
+#include "support/base.h"
 
 #include "pushback_step.h"
 
@@ -32,3 +32,5 @@ void wing_walker_update(wing_walker_t *walker, vect2_t aircraft_pos,
     pushback_step_t step, bool_t reconnecting);
 
 #endif /* _WING_WALKER_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

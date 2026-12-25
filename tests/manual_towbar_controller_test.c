@@ -2,9 +2,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include <acfutils/helpers.h>
-#include <acfutils/math.h>
 #include "driving.h"
+#include "support/math_support.h"
 #include "pushback_step.h"
 #include "towbar_kinematics.h"
 #include "towbar_speed.h"
@@ -16,6 +15,8 @@ void log_impl(const char *file, int line, const char *fmt, ...)
 { fprintf(stderr, "%s:%d: %s\n", file, line, fmt); }
 enum { LIFT_GRAB, LIFT_WINCH, LIFT_TOWBAR, MSG_OP_COMPLETE, MSG_CONNECTED,
     MSG_START_PB, MSG_START_TOW, MSG_START_PB_NOSTART, MSG_START_TOW_NOSTART };
+typedef int XPLMCommandRef;
+typedef int XPLMCommandPhase;
 typedef struct {
     int lift_type;
     double rear_z, height;
@@ -62,6 +63,7 @@ static struct {
 } motion;
 static bool slave_mode, coupled, parking, bp_started, cfg_ignore_park_break,
     late_plan_requested, tug_pending_mode, op_complete, plan_complete;
+static bool reject_target;
 static const char *bp_hint_status_str;
 static float joystick[3];
 static int joystick_count[3];
@@ -94,15 +96,12 @@ static double motion_factor(void) { return motion.armed && !push_manual.active ?
 static void motion_disarm_watch(void) {}
 static void motion_fault(const char *reason) { motion.fault = reason; }
 static void motion_reset(void) { memset(&motion, 0, sizeof motion); }
-static void push_at_speed(double target, double accel, bool sound, bool decel)
-{ assert(isfinite(target) && isfinite(accel)); UNUSED(sound); UNUSED(decel); target_speed = target; targets++; }
 static void brakes_set(bool on) { UNUSED(on); brake_writes++; }
 static void tug_set_pos(tug_t *t, vect2_t p, double hdg, double spd)
 { t->pos = (vehicle_pos_t){.pos = p, .hdg = hdg, .spd = spd}; }
 static void tug_set_cradle_beeper_on(tug_t *t, bool b) { UNUSED(t); UNUSED(b); }
 static void tug_set_lift_in_transit(bool b) { UNUSED(b); }
 static void tug_set_TE_override(tug_t *t, bool b) { UNUSED(t); UNUSED(b); }
-void XPLMSpeakString(const char *s) { UNUSED(s); }
 static void nw_end_requested(void) {}
 static void nw_new_operation(bool b) { UNUSED(b); }
 static void bp_reconnect_notify(void) { reconnects++; }
@@ -126,7 +125,6 @@ static vehicle_pos_t corr_acf_pos(void) { return bp.cur_pos; }
 static double motion_end_course_steer(double h, bool b) { UNUSED(b); return h; }
 static void motion_progress(const vehicle_pos_t *p, double speed) { UNUSED(p); UNUSED(speed); }
 static void bp_delete_all_segs(void) { while (list_remove_head(&bp.segs)) {} }
-#include "speed_geometry.inc"
 #include "manual_towbar_controller.inc"
 
 static void reset(void)
@@ -152,6 +150,7 @@ static void reset(void)
     bp.step = PB_STEP_PUSHING;
     bp_started = true;
     slave_mode = coupled = parking = cfg_ignore_park_break = false;
+    reject_target = false;
     late_plan_requested = tug_pending_mode = op_complete = false;
     plan_complete = true;
     joystick[1] = -1; joystick[2] = 1;
@@ -211,6 +210,68 @@ static void manual_inputs(void)
     info.lift_type = LIFT_GRAB;
     assert(bp_run_push_manual() && !tug.bar.manual && ordinary_steer == 65);
     assert(fabs(target_speed + 1.11 * cos(BP_BAR_RAD(65))) < 1e-12);
+}
+
+static void stationary_hold(void)
+{
+    for (int sign = -1; sign <= 1; sign += 2) {
+        reset();
+        push_manual.active = push_manual.with_yoke = true;
+        push_manual.forward_direction = sign > 0;
+        joystick[1] = 0;
+        tug.bar.a = -.4;
+        tug.bar.b = .3;
+        measured_motion(0);
+        assert(!tug.bar.hold.holding);
+        assert(bp_run_push_manual() && tug.bar.hold.zero_target);
+        measured_motion(-.00465);
+        assert(tug.bar.hold.holding);
+        for (int i = 0; i < 500; i++) {
+            bp.d_t = i % 2 ? .017 : .023;
+            assert(bp_run_push_manual());
+            measured_motion(i % 2 ? -.011 : .008);
+            assert(tug.bar.hold.holding && !motion.fault);
+            assert(tug.cur_steer == 0 && tug.pos.spd == 0 && tug.bar.b == .3);
+        }
+        bp_bar_state_t before = tug.bar;
+        towbar_update(bp.cur_pos.pos, bp.cur_pos.hdg, B_TRUE);
+        assert(!memcmp(&before, &tug.bar, sizeof before));
+        joystick[1] = -.001f;
+        assert(bp_run_push_manual() && !tug.bar.hold.zero_target);
+        measured_motion(sign * .01);
+        assert(!tug.bar.hold.holding && sign * tug.pos.spd > 0 && !motion.fault);
+        assert(brake_writes == 0);
+    }
+    reset();
+    push_manual.active = push_manual.pause = true;
+    assert(bp_run_push_manual());
+    measured_motion(0);
+    assert(tug.bar.hold.holding);
+    /* A light warning bypasses bp_run_push_manual and orders deceleration. */
+    push_at_speed(0, bp.veh.max_accel, true, true);
+    measured_motion(.01);
+    assert(!tug.bar.hold.holding && tug.pos.spd > 0);
+    assert(bp_run_push_manual());
+    measured_motion(0);
+    assert(tug.bar.hold.holding);
+    parking = true;
+    assert(bp_run_push_manual() && !tug.bar.hold.zero_target);
+    measured_motion(.01);
+    assert(!tug.bar.hold.holding);
+    parking = false;
+    bp.reverse_t = bp.cur_t;
+    assert(bp_run_push_manual() && !tug.bar.hold.zero_target);
+    bp.reverse_t = 0;
+    reject_target = true;
+    assert(bp_run_push_manual() && !tug.bar.hold.zero_target && motion.fault);
+
+    reset();
+    push_manual.active = push_manual.pause = true;
+    assert(bp_run_push_manual());
+    measured_motion(0);
+    tug.bar.b = BP_BAR_RAD(60);
+    measured_motion(.01);
+    assert(motion.fault && !tug.bar.sample_valid && !tug.bar.hold.holding);
 }
 
 static void lifecycle(void)
@@ -280,17 +341,22 @@ static void lifecycle(void)
     manual_bp_start(); assert(motion.stop_requested); /* STOPPING owns the handoff. */
 
     bp.step = PB_STEP_WAITING4OK2DISCO; tug.bar.attached = false;
+    tug.bar.hold.holding = true;
     assert(recon_handler(0, 0, NULL) == 1 && reconnects == 1 && !tug.bar.manual);
+    assert(!tug.bar.hold.holding);
     tug.bar.manual = true; /* New attachment must clear stale ownership as well. */
+    tug.bar.hold.holding = true;
     tug.bar.pitch = 0;
     assert(towbar_connection_pitch(&tug.bar.pitch));
     tug.pos.pos = towbar_origin(bp.cur_pos.pos, bp.cur_pos.hdg, &tug.bar);
     tug.pos.hdg = normalize_hdg(bp.cur_pos.hdg + BP_BAR_DEG(tug.bar.a + tug.bar.b));
     pb_step_grab(); assert(tug.bar.attached && !tug.bar.manual);
+    assert(!tug.bar.hold.holding);
 
-    reset(); tug.bar.manual = true; seg_t seg = {0};
+    reset(); tug.bar.manual = tug.bar.hold.holding = true; seg_t seg = {0};
     list_insert_tail(&bp.segs, &seg); bp.pause_hold = true;
     assert(dispatch_prefix(true) && !tug.bar.manual && target_speed == 0);
+    assert(!tug.bar.hold.holding);
     bp_delete_all_segs();
     reset(); push_manual.active = true; bp_run_push_manual();
     coupled = true; measured_motion(-.5);
@@ -300,9 +366,57 @@ static void lifecycle(void)
     assert(bp.step == PB_STEP_STOPPING && motion.fault_handoff && target_speed == 0);
 }
 
-int main(void)
+/* Open loop: use the actual aircraft samples but evolve the linkage with
+ * the current controller, without feeding the recorded steering back in. */
+static void replay(void)
 {
-    manual_inputs(); lifecycle();
+    reset();
+    push_manual.active = true;
+    assert(towbar_manual_begin() && towbar_connection_pitch(&tug.bar.pitch));
+    unsigned frame, last_frame = 0, count = 0, held = 0;
+    unsigned old_locks = 0, new_locks = 0, outside_old = 0, outside_new = 0;
+    double nose, heading, request, target, steer;
+    while (scanf("%u%lf%lf%lf%lf%lf%lf%lf%lf%lf%lf%lf", &frame,
+        &bp.cur_pos.pos.x, &bp.cur_pos.pos.y, &bp.cur_pos.hdg, &bp.cur_pos.spd,
+        &bp.d_pos.hdg, &bp.d_t, &nose, &heading, &request, &target, &steer) == 12) {
+        if (count++ == 0) {
+            tug.bar.a = BP_BAR_RAD(nose);
+            tug.bar.b = BP_BAR_RAD(rel_hdg(bp.cur_pos.hdg, heading) - nose);
+        } else {
+            assert(frame == last_frame + 1);
+            const bool zero = tug.bar.hold.zero_target;
+            towbar_update(bp.cur_pos.pos, bp.cur_pos.hdg, B_FALSE);
+            if (motion.fault)
+                fprintf(stderr, "Replay fault at frame %u\n", frame);
+            assert(!motion.fault);
+            if (tug.bar.hold.holding) {
+                assert(zero && tug.cur_steer == 0 && tug.pos.spd == 0);
+                held++;
+                old_locks += fabs(steer) >= 34.999;
+                new_locks += fabs(tug.cur_steer) >= 34.999;
+            } else {
+                outside_old += fabs(steer) >= 34.999;
+                outside_new += fabs(tug.cur_steer) >= 34.999;
+            }
+        }
+        last_frame = frame;
+        bp.last_pos = bp.cur_pos;
+        turn_nosewheel(request);
+        push_at_speed(target, bp.veh.max_accel, true, false);
+    }
+    assert(feof(stdin) && count > 1);
+    printf("Manual trace: %u frames, %u held, full locks in held frames: %u -> %u\n",
+        count, held, old_locks, new_locks);
+    printf("Full locks outside hold: %u -> %u\n", outside_old, outside_new);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 2 && !strcmp(argv[1], "--replay")) {
+        replay();
+        return 0;
+    }
+    manual_inputs(); stationary_hold(); lifecycle();
     puts("Manual input, pilot priority, first STARTING sample, residual stop, paused stop, reconnect and automatic dispatch tests passed");
     return 0;
 }

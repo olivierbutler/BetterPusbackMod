@@ -27,9 +27,10 @@
 #include <XPStandardWidgets.h>
 #include <XPWidgets.h>
 
-#include <acfutils/assert.h>
-#include <acfutils/dr.h>
-#include <acfutils/intl.h>
+#include "support/base.h"
+#include "support/dataref.h"
+#include "support/fs.h"
+#include "support/translate.h"
 #include <ctype.h>
 #include <stdlib.h>
 /* BP_TUG_SELECTION_BEGIN */
@@ -1962,3 +1963,5 @@ void cfg_cleanup() {
   destroy_setup_window();
   bp_ui_runtime_cleanup();
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

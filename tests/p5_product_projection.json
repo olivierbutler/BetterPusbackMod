@@ -1,0 +1,246 @@
+{
+  "src/ImgWindow/xp_img_window.cpp": [
+    {
+      "before": "\n#include \"xp_img_window.h\"\n#include \"xplane.h\"\n#include <acfutils/log.h>\n\n#define FATAL_COULD_NOT_LOAD_FONT \"Could not load GUI font %s\"\n#define WARN_NOT_LOADED_ICON_FONT \"Could not load icon font, icons will not be displayed properly\"\n",
+      "after": "\n#include \"xp_img_window.h\"\n#include \"xplane.h\"\n#include \"support/base.h\"\n\n#define FATAL_COULD_NOT_LOAD_FONT \"Could not load GUI font %s\"\n#define WARN_NOT_LOADED_ICON_FONT \"Could not load icon font, icons will not be displayed properly\"\n"
+    }
+  ],
+  "src/acf_outline.c": [
+    {
+      "before": "#include <stdio.h>\n#include <string.h>\n\n#include <acfutils/assert.h>\n#include <acfutils/acf_file.h>\n#include <acfutils/perf.h>\n#include <acfutils/safe_alloc.h>\n\n#include \"xplane.h\"\n#include \"acf_outline.h\"\n",
+      "after": "#include <stdio.h>\n#include <string.h>\n\n#include \"support/base.h\"\n#include \"support/aircraft_file.h\"\n\n#include \"xplane.h\"\n#include \"acf_outline.h\"\n"
+    }
+  ],
+  "src/acf_outline.h": [
+    {
+      "before": "#ifndef    _ACF_OUTLINE_H_\n#define    _ACF_OUTLINE_H_\n\n#include <acfutils/geom.h>\n\n#ifdef    __cplusplus\nextern \"C\" {\n",
+      "after": "#ifndef    _ACF_OUTLINE_H_\n#define    _ACF_OUTLINE_H_\n\n#include \"support/geom.h\"\n\n#ifdef    __cplusplus\nextern \"C\" {\n"
+    }
+  ],
+  "src/airport_catalog.cpp": [
+    {
+      "before": "/* CDDL-1.0; see the project's LICENSE. */\n#include \"airport_catalog/catalog_owner.hpp\"\n\n#include <acfutils/geom.h>\n#include <algorithm>\n#include <array>\n#include <cmath>\n",
+      "after": "/* CDDL-1.0; see the project's LICENSE. */\n#include \"airport_catalog/catalog_owner.hpp\"\n\n#include \"support/geom.h\"\n#include <algorithm>\n#include <array>\n#include <cmath>\n"
+    }
+  ],
+  "src/bp.c": [
+    {
+      "before": "#include <XPStandardWidgets.h>\n#include <XPLMPlugin.h>\n\n#include <acfutils/assert.h>\n#include <acfutils/dr.h>\n#include <acfutils/dr_cmd_reg.h>\n#include <acfutils/geom.h>\n#include <acfutils/glew.h>\n#include <acfutils/intl.h>\n#include <acfutils/math.h>\n#include <acfutils/list.h>\n#include <acfutils/perf.h>\n#include <acfutils/safe_alloc.h>\n#include <acfutils/time.h>\n#include <acfutils/wav.h>\n#include <acfutils/widget.h>\n\n#include \"bp.h\"\n#include \"bp_cam.h\"\n",
+      "after": "#include <XPStandardWidgets.h>\n#include <XPLMPlugin.h>\n\n#include \"support/base.h\"\n#include \"support/dataref.h\"\n#include \"support/dataref_registry.h\"\n#include \"support/geom.h\"\n#include \"support/fs.h\"\n#include \"support/string_support.h\"\n#include \"support/parser.h\"\n#include \"support/glew.h\"\n#include \"support/translate.h\"\n#include \"support/math_support.h\"\n#include \"support/list.h\"\n#include \"support/clock.h\"\n#include \"support/audio.h\"\n#include \"support/widget.h\"\n\n#include \"bp.h\"\n#include \"bp_cam.h\"\n"
+    }
+  ],
+  "src/bp.h": [
+    {
+      "before": "\n#include <XPLMDisplay.h>\n\n#include <acfutils/geom.h>\n#include <acfutils/types.h>\n\n#include \"acf_outline.h\"\n#include \"clear_signal_gate.h\"\n",
+      "after": "\n#include <XPLMDisplay.h>\n\n#include \"support/geom.h\"\n#include \"support/base.h\"\n\n#include \"acf_outline.h\"\n#include \"clear_signal_gate.h\"\n"
+    }
+  ],
+  "src/bp_cam.c": [
+    {
+      "before": "#include <XPLMProcessing.h>\n#include <XPLMPlugin.h>\n\n#include <acfutils/assert.h>\n#include <acfutils/dr.h>\n#include <acfutils/geom.h>\n#include <acfutils/glew.h>\n#include <acfutils/intl.h>\n#include <acfutils/math.h>\n#include <acfutils/list.h>\n#include <acfutils/safe_alloc.h>\n#include <acfutils/time.h>\n#include <acfutils/wav.h>\n\n#include <cglm/cglm.h>\n\n",
+      "after": "#include <XPLMProcessing.h>\n#include <XPLMPlugin.h>\n\n#include \"support/base.h\"\n#include \"support/dataref.h\"\n#include \"support/geom.h\"\n#include \"support/fs.h\"\n#include \"support/glew.h\"\n#include \"support/translate.h\"\n#include \"support/math_support.h\"\n#include \"support/list.h\"\n#include \"support/clock.h\"\n#include \"support/audio.h\"\n\n#include <cglm/cglm.h>\n\n"
+    }
+  ],
+  "src/bp_cam.h": [
+    {
+      "before": "#include <XPLMDisplay.h>\n#include <XPLMUtilities.h>\n\n#include <acfutils/geom.h>\n#include <acfutils/glew.h>\n#include <acfutils/types.h>\n\n#ifdef    __cplusplus\nextern \"C\" {\n",
+      "after": "#include <XPLMDisplay.h>\n#include <XPLMUtilities.h>\n\n#include \"support/geom.h\"\n#include \"support/glew.h\"\n#include \"support/base.h\"\n\n#ifdef    __cplusplus\nextern \"C\" {\n"
+    }
+  ],
+  "src/cab_view.c": [
+    {
+      "before": "\n#include <XPStandardWidgets.h>\n\n#include <acfutils/assert.h>\n#include <acfutils/dr.h>\n#include <acfutils/intl.h>\n#include <acfutils/widget.h>\n#include <acfutils/time.h>\n\n#include \"cfg.h\"\n#include \"bp.h\"\n",
+      "after": "\n#include <XPStandardWidgets.h>\n\n#include \"support/base.h\"\n#include \"support/dataref.h\"\n#include \"support/math_support.h\"\n#include \"support/translate.h\"\n#include \"support/widget.h\"\n#include \"support/clock.h\"\n\n#include \"cfg.h\"\n#include \"bp.h\"\n"
+    }
+  ],
+  "src/cab_view.h": [
+    {
+      "before": "#ifndef    _CAB_VIEW_H_\n#define    _CAB_VIEW_H_\n\n#include <acfutils/types.h>\n\n#ifdef    __cplusplus\nextern \"C\" {\n",
+      "after": "#ifndef    _CAB_VIEW_H_\n#define    _CAB_VIEW_H_\n\n#include \"support/base.h\"\n\n#ifdef    __cplusplus\nextern \"C\" {\n"
+    }
+  ],
+  "src/cfg.cpp": [
+    {
+      "before": "#include <XPStandardWidgets.h>\n#include <XPWidgets.h>\n\n#include <acfutils/assert.h>\n#include <acfutils/dr.h>\n#include <acfutils/intl.h>\n#include <ctype.h>\n#include <stdlib.h>\n/* BP_TUG_SELECTION_BEGIN */\n",
+      "after": "#include <XPStandardWidgets.h>\n#include <XPWidgets.h>\n\n#include \"support/base.h\"\n#include \"support/dataref.h\"\n#include \"support/fs.h\"\n#include \"support/translate.h\"\n#include <ctype.h>\n#include <stdlib.h>\n/* BP_TUG_SELECTION_BEGIN */\n"
+    }
+  ],
+  "src/cfg.h": [
+    {
+      "before": "#ifndef    _CFG_H_\n#define    _CFG_H_\n\n#include <acfutils/conf.h>\n\n#ifdef    __cplusplus\nextern \"C\" {\n",
+      "after": "#ifndef    _CFG_H_\n#define    _CFG_H_\n\n#include \"support/config.h\"\n\n#ifdef    __cplusplus\nextern \"C\" {\n"
+    }
+  ],
+  "src/driving.c": [
+    {
+      "before": "#include <errno.h>\n#include <float.h>\n\n#include <acfutils/helpers.h>\n#include <acfutils/math.h>\n#include <acfutils/safe_alloc.h>\n\n#include <XPLMGraphics.h>\n#include <XPLMScenery.h>\n",
+      "after": "#include <errno.h>\n#include <float.h>\n\n#include \"support/fs.h\"\n#include \"support/string_support.h\"\n#include \"support/parser.h\"\n#include \"support/math_support.h\"\n#include \"support/base.h\"\n\n#include <XPLMGraphics.h>\n#include <XPLMScenery.h>\n"
+    }
+  ],
+  "src/driving.h": [
+    {
+      "before": "#ifndef    _DRIVING_H_\n#define    _DRIVING_H_\n\n#include <acfutils/avl.h>\n#include <acfutils/list.h>\n#include <acfutils/geom.h>\n#include \"motion_envelope.h\"\n#include \"pushback_speed.h\"\n\n",
+      "after": "#ifndef    _DRIVING_H_\n#define    _DRIVING_H_\n\n#include \"support/avl.h\"\n#include \"support/list.h\"\n#include \"support/geom.h\"\n#include \"motion_envelope.h\"\n#include \"pushback_speed.h\"\n\n"
+    }
+  ],
+  "src/ff_a320_intf.c": [
+    {
+      "before": "#include <XPLMProcessing.h>\n#include <XPLMUtilities.h>\n\n#include <acfutils/assert.h>\n#include <acfutils/avl.h>\n#include <acfutils/dr.h>\n#include <acfutils/geom.h>\n#include <acfutils/log.h>\n#include <acfutils/helpers.h>\n#include <acfutils/perf.h>\n#include <acfutils/types.h>\n#include <acfutils/thread.h>\n\n#if    !IBM && !defined(__stdcall)\n#define    __stdcall\n",
+      "after": "#include <XPLMProcessing.h>\n#include <XPLMUtilities.h>\n\n#include \"support/base.h\"\n#include \"support/avl.h\"\n#include \"support/dataref.h\"\n#include \"support/geom.h\"\n#include \"support/fs.h\"\n#include \"support/string_support.h\"\n#include \"support/parser.h\"\n\n#if    !IBM && !defined(__stdcall)\n#define    __stdcall\n"
+    }
+  ],
+  "src/ff_a320_intf.h": [
+    {
+      "before": "#ifndef    _FF_A320_INTF_H_\n#define    _FF_A320_INTF_H_\n\n#include <acfutils/types.h>\n\n#ifdef __cplusplus\nextern \"C\" {\n",
+      "after": "#ifndef    _FF_A320_INTF_H_\n#define    _FF_A320_INTF_H_\n\n#include \"support/base.h\"\n\n#ifdef __cplusplus\nextern \"C\" {\n"
+    }
+  ],
+  "src/gate_route_cache.c": [
+    {
+      "before": "#include <windows.h>\n#endif\n\n#include <acfutils/helpers.h>\n#include <acfutils/safe_alloc.h>\n\n#include \"gate_route_math.h\"\n#include \"xplane.h\"\n",
+      "after": "#include <windows.h>\n#endif\n\n#include \"support/fs.h\"\n#include \"support/math_support.h\"\n#include \"support/string_support.h\"\n#include \"support/parser.h\"\n#include \"support/base.h\"\n\n#include \"gate_route_math.h\"\n#include \"xplane.h\"\n"
+    }
+  ],
+  "src/gate_route_cache.h": [
+    {
+      "before": "#define GATE_ROUTE_CACHE_H\n\n#include \"airport_catalog.h\"\n#include <acfutils/geom.h>\n#include <acfutils/list.h>\n#include <acfutils/types.h>\n\n#include \"driving.h\"\n\n",
+      "after": "#define GATE_ROUTE_CACHE_H\n\n#include \"airport_catalog.h\"\n#include \"support/geom.h\"\n#include \"support/list.h\"\n#include \"support/base.h\"\n\n#include \"driving.h\"\n\n"
+    }
+  ],
+  "src/ground_ops_data.c": [
+    {
+      "before": "#include <stdio.h>\n#include <string.h>\n\n#include <acfutils/intl.h>\n#include \"ground_ops_data.h\"\n\n#define MPS_TO_KNOTS 1.9438444924406\n",
+      "after": "#include <stdio.h>\n#include <string.h>\n\n#include \"support/translate.h\"\n#include \"ground_ops_data.h\"\n\n#define MPS_TO_KNOTS 1.9438444924406\n"
+    }
+  ],
+  "src/ground_ops_state.c": [
+    {
+      "before": "#include <stdio.h>\n#include <string.h>\n\n#include <acfutils/intl.h>\n#include \"ground_ops_state.h\"\n\nstatic const char *const stage_names[GROUND_OPS_STAGE_COUNT] = {\n",
+      "after": "#include <stdio.h>\n#include <string.h>\n\n#include \"support/translate.h\"\n#include \"ground_ops_state.h\"\n\nstatic const char *const stage_names[GROUND_OPS_STAGE_COUNT] = {\n"
+    }
+  ],
+  "src/ground_ops_ui.cpp": [
+    {
+      "before": "#include <XPLMDisplay.h>\n#include <XPLMProcessing.h>\n\n#include <acfutils/conf.h>\n#include <acfutils/log.h>\n#include <acfutils/time.h>\n#include <acfutils/intl.h>\n\n#include \"ImgWindow/xp_img_window.h\"\n#include \"bp.h\"\n",
+      "after": "#include <XPLMDisplay.h>\n#include <XPLMProcessing.h>\n\n#include \"support/config.h\"\n#include \"support/base.h\"\n#include \"support/clock.h\"\n#include \"support/translate.h\"\n\n#include \"ImgWindow/xp_img_window.h\"\n#include \"bp.h\"\n"
+    }
+  ],
+  "src/ground_ops_ui.h": [
+    {
+      "before": "#ifndef _GROUND_OPS_UI_H_\n#define _GROUND_OPS_UI_H_\n\n#include <acfutils/types.h>\n\n#include \"ground_ops_window_state.h\"\n\n",
+      "after": "#ifndef _GROUND_OPS_UI_H_\n#define _GROUND_OPS_UI_H_\n\n#include \"support/base.h\"\n\n#include \"ground_ops_window_state.h\"\n\n"
+    }
+  ],
+  "src/msg.c": [
+    {
+      "before": "\n#include <XPLMUtilities.h>\n\n#include <acfutils/assert.h>\n#include <acfutils/crc64.h>\n#include <acfutils/dr.h>\n#include <acfutils/helpers.h>\n#include <acfutils/icao2cc.h>\n#include <acfutils/intl.h>\n#include <acfutils/log.h>\n#include <acfutils/time.h>\n#include <acfutils/wav.h>\n\n#include \"cfg.h\"\n#include \"msg.h\"\n",
+      "after": "\n#include <XPLMUtilities.h>\n\n#include \"support/base.h\"\n#include \"support/rng.h\"\n#include \"support/dataref.h\"\n#include \"support/fs.h\"\n#include \"support/string_support.h\"\n#include \"support/parser.h\"\n#include \"support/icao_locale.h\"\n#include \"support/translate.h\"\n#include \"support/clock.h\"\n#include \"support/audio.h\"\n\n#include \"cfg.h\"\n#include \"msg.h\"\n"
+    }
+  ],
+  "src/msg.h": [
+    {
+      "before": "\n#include <stdint.h>\n\n#include <acfutils/types.h>\n\n#ifdef    __cplusplus\nextern \"C\" {\n",
+      "after": "\n#include <stdint.h>\n\n#include \"support/base.h\"\n\n#ifdef    __cplusplus\nextern \"C\" {\n"
+    }
+  ],
+  "src/telemetry.h": [
+    {
+      "before": "\n#include <stdio.h>\n\n#include <acfutils/types.h>\n\n#ifdef __cplusplus\nextern \"C\" {\n",
+      "after": "\n#include <stdio.h>\n\n#include \"support/base.h\"\n\n#ifdef __cplusplus\nextern \"C\" {\n"
+    }
+  ],
+  "src/text_rendering.c": [
+    {
+      "before": " * Copyright 2017 Saso Kiselkov. All rights reserved.\n */\n\n#include <acfutils/assert.h>\n#include <acfutils/helpers.h>\n\n#include \"xplane.h\"\n#include \"text_rendering.h\"\n",
+      "after": " * Copyright 2017 Saso Kiselkov. All rights reserved.\n */\n\n#include \"support/base.h\"\n#include \"support/fs.h\"\n#include \"support/string_support.h\"\n#include \"support/parser.h\"\n\n#include \"xplane.h\"\n#include \"text_rendering.h\"\n"
+    }
+  ],
+  "src/text_rendering.h": [
+    {
+      "before": "#include <ft2build.h>\n#include FT_FREETYPE_H\n\n#include <acfutils/types.h>\n\n#ifdef\t__cplusplus\nextern \"C\" {\n",
+      "after": "#include <ft2build.h>\n#include FT_FREETYPE_H\n\n#include \"support/base.h\"\n\n#ifdef\t__cplusplus\nextern \"C\" {\n"
+    }
+  ],
+  "src/towbar_route.h": [
+    {
+      "before": "\n#include \"driving.h\"\n#include \"towbar_kinematics.h\"\n#include <acfutils/math.h>\n\n/* In forward motion lead the aircraft from the tractor, rather than\n * feeding the reactive aircraft steering command into an inverse system.\n",
+      "after": "\n#include \"driving.h\"\n#include \"towbar_kinematics.h\"\n#include \"support/math_support.h\"\n\n/* In forward motion lead the aircraft from the tractor, rather than\n * feeding the reactive aircraft steering command into an inverse system.\n"
+    }
+  ],
+  "src/trace.cpp": [
+    {
+      "before": "#include <climits>\n#include <thread>\n#if defined(__MINGW32__) && !defined(_GLIBCXX_HAS_GTHREADS)\n#define MINGW_STDTHREAD_NO_STDLIB_REDEFINITION\n#include \"../../libacfutils/mingw-std-threads/mingw.thread.h\"\n#undef MINGW_STDTHREAD_NO_STDLIB_REDEFINITION\n#endif\n#include <sys/stat.h>\n#include <fcntl.h>\n",
+      "after": "#include <climits>\n#include <thread>\n#if defined(__MINGW32__) && !defined(_GLIBCXX_HAS_GTHREADS)\n#define MINGW_STDTHREAD_NO_STDLIB_REDEFINITION\n#include <mingw.thread.h>\n#undef MINGW_STDTHREAD_NO_STDLIB_REDEFINITION\n#endif\n#include <sys/stat.h>\n#include <fcntl.h>\n"
+    }
+  ],
+  "src/tug.c": [
+    {
+      "before": "#include <XPLMUtilities.h>\n#include <XPLMPlugin.h>\n\n#include <acfutils/assert.h>\n#include <acfutils/conf.h>\n#include <acfutils/crc64.h>\n#include <acfutils/glew.h>\n#include <acfutils/helpers.h>\n#include <acfutils/math.h>\n#include <acfutils/safe_alloc.h>\n#include <acfutils/time.h>\n/* BP_TUG_SELECTION_BEGIN */\n#include <acfutils/intl.h>\n/* BP_TUG_SELECTION_END */\n\n#include \"cfg.h\"\n",
+      "after": "#include <XPLMUtilities.h>\n#include <XPLMPlugin.h>\n\n#include \"support/base.h\"\n#include \"support/config.h\"\n#include \"support/rng.h\"\n#include \"support/glew.h\"\n#include \"support/fs.h\"\n#include \"support/string_support.h\"\n#include \"support/parser.h\"\n#include \"support/math_support.h\"\n#include \"support/clock.h\"\n/* BP_TUG_SELECTION_BEGIN */\n#include \"support/translate.h\"\n/* BP_TUG_SELECTION_END */\n\n#include \"cfg.h\"\n"
+    }
+  ],
+  "src/tug.h": [
+    {
+      "before": "#include <XPLMInstance.h>\n#include <XPLMScenery.h>\n\n#include <acfutils/avl.h>\n#include <acfutils/dr.h>\n#include <acfutils/geom.h>\n#include <acfutils/wav.h>\n\n#include \"driving.h\"\n/* BP_TOWBAR_BEGIN */\n",
+      "after": "#include <XPLMInstance.h>\n#include <XPLMScenery.h>\n\n#include \"support/avl.h\"\n#include \"support/dataref.h\"\n#include \"support/geom.h\"\n#include \"support/audio.h\"\n\n#include \"driving.h\"\n/* BP_TOWBAR_BEGIN */\n"
+    }
+  ],
+  "src/ui_click_sound.cpp": [
+    {
+      "before": "#include <XPLMDataAccess.h>\n#include <XPLMSound.h>\n#include <XPLMUtilities.h>\n#include <acfutils/conf.h>\n#include \"cfg.h\"\n#include \"ui_click_sound.h\"\n\n",
+      "after": "#include <XPLMDataAccess.h>\n#include <XPLMSound.h>\n#include <XPLMUtilities.h>\n#include \"support/config.h\"\n#include \"cfg.h\"\n#include \"ui_click_sound.h\"\n\n"
+    }
+  ],
+  "src/ui_runtime.cpp": [
+    {
+      "before": "#include \"ui_runtime.h\"\n#include \"xplane.h\"\n\n#include <acfutils/log.h>\n\nstatic bool_t initialized = B_FALSE;\n\n",
+      "after": "#include \"ui_runtime.h\"\n#include \"xplane.h\"\n\n#include \"support/base.h\"\n\nstatic bool_t initialized = B_FALSE;\n\n"
+    }
+  ],
+  "src/ui_runtime.h": [
+    {
+      "before": "#ifndef _UI_RUNTIME_H_\n#define _UI_RUNTIME_H_\n\n#include <acfutils/types.h>\n\n#ifdef __cplusplus\nextern \"C\" {\n",
+      "after": "#ifndef _UI_RUNTIME_H_\n#define _UI_RUNTIME_H_\n\n#include \"support/base.h\"\n\n#ifdef __cplusplus\nextern \"C\" {\n"
+    }
+  ],
+  "src/wed2route.c": [
+    {
+      "before": "#include <libxml/parser.h>\n#include <libxml/xpath.h>\n\n#include <acfutils/assert.h>\n#include <acfutils/helpers.h>\n#include <acfutils/safe_alloc.h>\n#include <acfutils/stat.h>\n\n#include \"driving.h\"\n#include \"wed2route.h\"\n",
+      "after": "#include <libxml/parser.h>\n#include <libxml/xpath.h>\n\n#include \"support/base.h\"\n#include \"support/fs.h\"\n#include \"support/math_support.h\"\n#include \"support/string_support.h\"\n#include \"support/parser.h\"\n\n#include \"driving.h\"\n#include \"wed2route.h\"\n"
+    }
+  ],
+  "src/wed2route.h": [
+    {
+      "before": "#ifndef    _WED2ROUTE_H_\n#define    _WED2ROUTE_H_\n\n#include <acfutils/avl.h>\n#include <acfutils/types.h>\n\n#ifdef    __cplusplus\nextern \"C\" {\n",
+      "after": "#ifndef    _WED2ROUTE_H_\n#define    _WED2ROUTE_H_\n\n#include \"support/avl.h\"\n#include \"support/base.h\"\n\n#ifdef    __cplusplus\nextern \"C\" {\n"
+    }
+  ],
+  "src/wing_walker.c": [
+    {
+      "before": "#include <XPLMInstance.h>\n#include <XPLMScenery.h>\n\n#include <acfutils/assert.h>\n#include <acfutils/geom.h>\n#include <acfutils/math.h>\n#include <acfutils/safe_alloc.h>\n\n#include \"wing_walker.h\"\n#include \"wing_walker_logic.h\"\n",
+      "after": "#include <XPLMInstance.h>\n#include <XPLMScenery.h>\n\n#include \"support/base.h\"\n#include \"support/geom.h\"\n#include \"support/math_support.h\"\n\n#include \"wing_walker.h\"\n#include \"wing_walker_logic.h\"\n"
+    }
+  ],
+  "src/wing_walker.h": [
+    {
+      "before": "#ifndef _WING_WALKER_H_\n#define _WING_WALKER_H_\n\n#include <acfutils/geom.h>\n#include <acfutils/types.h>\n\n#include \"pushback_step.h\"\n\n",
+      "after": "#ifndef _WING_WALKER_H_\n#define _WING_WALKER_H_\n\n#include \"support/geom.h\"\n#include \"support/base.h\"\n\n#include \"pushback_step.h\"\n\n"
+    }
+  ],
+  "src/xplane.c": [
+    {
+      "before": "#include <XPLMPlugin.h>\n#include <XPLMProcessing.h>\n\n#include <acfutils/assert.h>\n#include <acfutils/core.h>\n#include <acfutils/crc64.h>\n#include <acfutils/dr_cmd_reg.h>\n#include <acfutils/glew.h>\n#include <acfutils/helpers.h>\n#include <acfutils/intl.h>\n#include <acfutils/log.h>\n#include <acfutils/safe_alloc.h>\n#include <acfutils/wav.h>\n#include <acfutils/time.h>\n\n#include \"airport_cache_service.h\"\n#include \"bp.h\"\n",
+      "after": "#include <XPLMPlugin.h>\n#include <XPLMProcessing.h>\n\n#include \"support/base.h\"\n#include \"support/rng.h\"\n#include \"support/dataref_registry.h\"\n#include \"support/glew.h\"\n#include \"support/fs.h\"\n#include \"support/string_support.h\"\n#include \"support/parser.h\"\n#include \"support/translate.h\"\n#include \"support/audio.h\"\n#include \"support/clock.h\"\n\n#include \"airport_cache_service.h\"\n#include \"bp.h\"\n"
+    },
+    {
+      "before": "    GLenum err;\n\n    log_init(XPLMDebugString, \"BpB\");\n    logMsg(BP_INFO_LOG \"This is Better Pushback (MOD) -\" BP_PLUGIN_VERSION \" libacfutils-%s - for X-Plane 11/12\",\n           libacfutils_version);\n\n    crc64_init();\n    crc64_srand(microclock());\n",
+      "after": "    GLenum err;\n\n    log_init(XPLMDebugString, \"BpB\");\n    logMsg(BP_INFO_LOG \"This is Better Pushback (MOD) -\" BP_PLUGIN_VERSION \" - for X-Plane 11/12\");\n\n    crc64_init();\n    crc64_srand(microclock());\n"
+    }
+  ],
+  "src/xplane.h": [
+    {
+      "before": "#include <XPLMDefs.h>\n#include <XPLMUtilities.h>\n\n#include <acfutils/avl.h>\n#include \"airport_catalog.h\"\n#include <acfutils/geom.h>\n#include <acfutils/list.h>\n\n#include \"interface_mode.h\"\n\n",
+      "after": "#include <XPLMDefs.h>\n#include <XPLMUtilities.h>\n\n#include \"support/avl.h\"\n#include \"airport_catalog.h\"\n#include \"support/geom.h\"\n#include \"support/list.h\"\n\n#include \"interface_mode.h\"\n\n"
+    }
+  ]
+}

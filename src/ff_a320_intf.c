@@ -24,15 +24,13 @@
 #include <XPLMProcessing.h>
 #include <XPLMUtilities.h>
 
-#include <acfutils/assert.h>
-#include <acfutils/avl.h>
-#include <acfutils/dr.h>
-#include <acfutils/geom.h>
-#include <acfutils/log.h>
-#include <acfutils/helpers.h>
-#include <acfutils/perf.h>
-#include <acfutils/types.h>
-#include <acfutils/thread.h>
+#include "support/base.h"
+#include "support/avl.h"
+#include "support/dataref.h"
+#include "support/geom.h"
+#include "support/fs.h"
+#include "support/string_support.h"
+#include "support/parser.h"
 
 #if    !IBM && !defined(__stdcall)
 #define    __stdcall
@@ -323,3 +321,5 @@ cmd_dispatch(float elapsed, float elapsed2, int counter, void *refcon) {
 
     return (-1);
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

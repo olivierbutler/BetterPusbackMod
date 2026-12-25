@@ -25,11 +25,12 @@
 
 #include <XPStandardWidgets.h>
 
-#include <acfutils/assert.h>
-#include <acfutils/dr.h>
-#include <acfutils/intl.h>
-#include <acfutils/widget.h>
-#include <acfutils/time.h>
+#include "support/base.h"
+#include "support/dataref.h"
+#include "support/math_support.h"
+#include "support/translate.h"
+#include "support/widget.h"
+#include "support/clock.h"
 
 #include "cfg.h"
 #include "bp.h"
@@ -411,3 +412,5 @@ cab_view_stop(void)
 	eye_track_fini();
 	tug_cam_started = B_FALSE;
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

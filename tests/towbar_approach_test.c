@@ -2,9 +2,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-#include <acfutils/helpers.h>
-#include <acfutils/math.h>
-#include <acfutils/safe_alloc.h>
+#include "support/base.h"
+#include "support/math_support.h"
 #include "driving.h"
 #include "pushback_step.h"
 #include "towbar_kinematics.h"
@@ -47,7 +46,7 @@ static struct {
     bp_fast_brake_handoff_t fast_brake_handoff;
 } bp;
 static bool near, fast, late_plan_requested, plan_complete, slave_mode,
-    cfg_ignore_park_break, parking;
+    bp_connected, cfg_ignore_park_break, parking;
 static int bp_conf, failures, brake_writes;
 static void conf_get_b(int cfg, const char *key, bool_t *value)
 { UNUSED(cfg); assert(!strcmp(key, "tug_starts_next_plane")); *value = near; }
@@ -57,18 +56,15 @@ static bool bp_fast_ground_handling(void) { return fast; }
 static double artificial_delay(double t) { return fast ? 0 : t; }
 static bool pbrake_is_set(void) { return parking; }
 static void brakes_set(bool on) { assert(on); brake_writes++; }
-void XPLMSpeakString(const char *msg) { assert(msg); }
-#if HAVE_PLAN_RETENTION
-static bool bp_connected;
 static bool emergency_tow_is_active(void) { return false; }
 static bool bp_cam_is_running(void) { return false; }
-#endif
+static void XPLMSpeakString(const char *msg) { assert(msg); }
 static void bp_complete(void)
 {
     failures++;
     bp.step = PB_STEP_OFF;
     bp.preserve_rejected_legacy_route = plan_complete = false;
-    while (list_head(&bp.segs)) free(list_remove_head(&bp.segs));
+    assert(!list_head(&bp.segs));
 }
 typedef struct { bool writable; } dr_t;
 static bool dr_find(dr_t *dr, const char *name) { UNUSED(dr); UNUSED(name); return false; }
@@ -138,11 +134,7 @@ static void drive(bool slow, int fps)
 static void check_failure(void)
 {
     assert(failures == 1 && bp.step == PB_STEP_OFF && !tug.bar.attached);
-#if HAVE_PLAN_RETENTION
     assert(plan_complete && bp.preserve_rejected_legacy_route && list_count(&bp.segs) == 1);
-#else
-    assert(!plan_complete && !list_head(&bp.segs));
-#endif
 }
 
 static void approach(double h, double tire, int fps, bool original)

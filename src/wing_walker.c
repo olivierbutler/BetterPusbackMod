@@ -20,10 +20,9 @@
 #include <XPLMInstance.h>
 #include <XPLMScenery.h>
 
-#include <acfutils/assert.h>
-#include <acfutils/geom.h>
-#include <acfutils/math.h>
-#include <acfutils/safe_alloc.h>
+#include "support/base.h"
+#include "support/geom.h"
+#include "support/math_support.h"
 
 #include "wing_walker.h"
 #include "wing_walker_logic.h"
@@ -223,3 +222,5 @@ wing_walker_update(wing_walker_t *walker, vect2_t aircraft_pos,
     instance_data[0] = (float)signal;
     XPLMInstanceSetPosition(walker->instance, &draw_info, instance_data);
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

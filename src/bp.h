@@ -22,8 +22,8 @@
 
 #include <XPLMDisplay.h>
 
-#include <acfutils/geom.h>
-#include <acfutils/types.h>
+#include "support/geom.h"
+#include "support/base.h"
 
 #include "acf_outline.h"
 #include "clear_signal_gate.h"
@@ -259,3 +259,5 @@ extern bool_t tug_pending_mode;
 #endif
 
 #endif    /* _BP_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

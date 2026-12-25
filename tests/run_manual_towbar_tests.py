@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the C kinematics and real manual controller owners, without X-Plane."""
+import csv
 import os
 from pathlib import Path
 import subprocess
@@ -8,23 +9,26 @@ import tempfile
 
 import run_pushback_speed_tests as fixture
 from trace_source import without_trace
+from p5_product_projection import reverse_p5
 from manual_towbar_source import without_manual_towbar
 from plan_retention_source import without_plan_retention
 
 repo = Path(__file__).resolve().parents[1]
-lib = repo.parent / "libacfutils"
-# Upstream immediately before PR #91, including the airport-cache merge.
-baseline = "c06e2e53728e3841959f8f3d66907cd9a7b12725"
-source = without_trace((repo / "src/bp.c").read_text())
-base = subprocess.check_output(["git", "show", f"{baseline}:src/bp.c"], cwd=repo, text=True)
+source = without_trace(reverse_p5("bp.c", (repo / "src/bp.c").read_text()))
+base = subprocess.check_output(["git", "show", "c06e2e53728e3841959f8f3d66907cd9a7b12725:src/bp.c"], cwd=repo, text=True)
 for path in ("src/bp.c", "src/towbar_kinematics.h"):
-    original = subprocess.check_output(["git", "show", f"{baseline}:{path}"], cwd=repo, text=True)
-    # #90 (plan retention) was applied after #91, so it is undone first.
-    current = without_plan_retention(path, (repo / path).read_text())
+    original = subprocess.check_output(["git", "show", f"c06e2e53728e3841959f8f3d66907cd9a7b12725:{path}"], cwd=repo, text=True)
+    current = without_plan_retention(path, reverse_p5(path, (repo / path).read_text()))
     assert without_manual_towbar(path, current) == original, path
-for name in ("pbrake_is_set", "brakes_set", "push_at_speed", "motion_factor",
+for name in ("pbrake_is_set", "brakes_set", "motion_factor",
              "towbar_limit_speed", "pb_step_stopping", "motion_prepare_frame"):
     assert fixture.function(source, name) == fixture.function(without_trace(base), name), name
+force = fixture.function(source, "push_at_speed")
+start = force.index("/* BP_TOWBAR_BEGIN */\n    /* towbar_update runs")
+end = force.index("    bp_telem.command_active", start)
+accepted_target = force[start:end]
+assert force[:start] + force[end:] == fixture.function(without_trace(base), "push_at_speed")
+assert start > force.index("if (motion_pilot_interrupt())")
 
 def owned_prefix(name, stop):
     body = fixture.function(source, name)
@@ -49,8 +53,13 @@ with tempfile.TemporaryDirectory(prefix="bpb-manual-towbar-") as temp:
     starting = loop[loop.index("        case PB_STEP_STARTING:"):loop.index("        case PB_STEP_PUSHING:")]
     starting = "static void starting(void) { switch (bp.step) {\n" + starting + "default: assert(false); } }\n"
     (tmp / "manual_towbar_controller.inc").write_text("\n".join((
+        fixture.definitions(source, ("is_towbar",)),
+        "static void push_at_speed(double raw_targ_speed, double accel, bool sound, bool decelerating) {\n"
+        "    assert(isfinite(raw_targ_speed) && isfinite(accel)); UNUSED(sound);\n"
+        "    if (reject_target) { motion_fault(\"rejected\"); return; }\n"
+        + accepted_target + "    target_speed = raw_targ_speed; targets++;\n}\n",
         fixture.constants(source, "BRAKE_PEDAL_THRESH STATE_TRANS_DELAY SPEED_COMPLETE_THRESH MIN_STEER_ANGLE PB_CONN_LIFT_DELAY PB_START_DELAY TOW_COMPLETE_TUG_STEER_THRESH TOW_COMPLETE_ACF_STEER_THRESH"),
-        fixture.definitions(source, ("is_towbar", "towbar_manual_begin", "towbar_origin",
+        fixture.definitions(source, ("towbar_manual_begin", "towbar_origin",
                                       "towbar_connection_pitch", "towbar_update")),
         turn + "    ordinary_steer = req_steer;\n}\n",
         fixture.definitions(source, ("bp_run_push_manual", "manual_bp_start", "manual_bp_stop", "bp_stop",
@@ -58,13 +67,30 @@ with tempfile.TemporaryDirectory(prefix="bpb-manual-towbar-") as temp:
                                       "recon_handler", "motion_fault_hold")),
         dispatch + "    return list_head(&bp.segs) != NULL;\n}\n", starting)))
     exe = tmp / "controller"
-    # Use the same libacfutils geometry and helpers as the automatic fixture.
-    fixture.prepare(tmp)
-    subprocess.run([*common, "-DDEBUG", "-D_GNU_SOURCE",
-                    f"-DAPL={int(sys.platform == 'darwin')}", "-DIBM=0",
-                    f"-DLIN={int(sys.platform != 'darwin')}",
+    subprocess.run([*common, "-DDEBUG", "-D_GNU_SOURCE", *fixture.platform_flags,
                     "-DXPLM200=1", "-DXPLM300=1", "-DXPLM400=1",
-                    f"-I{lib / 'src'}", f"-I{lib / 'SDK/CHeaders/XPLM'}",
+                    f"-I{fixture.deps / 'sdk/4.1.1/CHeaders/XPLM'}",
                     str(repo / "tests/manual_towbar_controller_test.c"),
-                    str(lib / "src/list.c"), "-lm", "-o", str(exe)], check=True)
+                    str(repo / "src/support/list.c"), str(repo / "src/support/geom.c"),
+                    str(repo / "src/support/math_support.c"), "-lm", "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+    if len(sys.argv) > 1:
+        # Optional external manual trace. No simulator files in the repo.
+        with open(sys.argv[1], newline="") as stream:
+            rows = csv.DictReader(line for line in stream if not line.startswith("#"))
+            fields = ("frame", "aircraft_x_m", "aircraft_z_m", "aircraft_heading_deg",
+                      "aircraft_speed_mps", "heading_delta", "frame_dt_s",
+                      "nosewheel_steer_deg", "tug_heading_deg",
+                      "nosewheel_steer_request_deg", "target_speed_raw_mps",
+                      "tug_steer_deg")
+            data = []
+            for row in rows:
+                if row["step_name"] != "pushing":
+                    continue
+                for field in fields:
+                    value = row.get(field)
+                    if not value or len(value.split()) != 1:
+                        raise ValueError(f"Frame {row.get('frame')}, CSV line {rows.line_num}: "
+                                         f"missing or invalid {field}")
+                data.append(" ".join(row[k] for k in fields) + "\n")
+        subprocess.run([str(exe), "--replay"], input="".join(data), text=True, check=True)

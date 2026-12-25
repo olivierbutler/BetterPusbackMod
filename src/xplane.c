@@ -27,17 +27,16 @@
 #include <XPLMPlugin.h>
 #include <XPLMProcessing.h>
 
-#include <acfutils/assert.h>
-#include <acfutils/core.h>
-#include <acfutils/crc64.h>
-#include <acfutils/dr_cmd_reg.h>
-#include <acfutils/glew.h>
-#include <acfutils/helpers.h>
-#include <acfutils/intl.h>
-#include <acfutils/log.h>
-#include <acfutils/safe_alloc.h>
-#include <acfutils/wav.h>
-#include <acfutils/time.h>
+#include "support/base.h"
+#include "support/rng.h"
+#include "support/dataref_registry.h"
+#include "support/glew.h"
+#include "support/fs.h"
+#include "support/string_support.h"
+#include "support/parser.h"
+#include "support/translate.h"
+#include "support/audio.h"
+#include "support/clock.h"
 
 #include "airport_cache_service.h"
 #include "bp.h"
@@ -1413,8 +1412,7 @@ XPluginStart(char *name, char *sig, char *desc)
     GLenum err;
 
     log_init(XPLMDebugString, "BpB");
-    logMsg(BP_INFO_LOG "This is Better Pushback (MOD) -" BP_PLUGIN_VERSION " libacfutils-%s - for X-Plane 11/12",
-           libacfutils_version);
+    logMsg(BP_INFO_LOG "This is Better Pushback (MOD) -" BP_PLUGIN_VERSION " - for X-Plane 11/12");
 
     crc64_init();
     crc64_srand(microclock());
@@ -2266,3 +2264,5 @@ disable_replanning(void)
     enable_menu_items();
     XPLMSetMenuItemName(root_menu, start_pb_menu_item, _("Start pushback"), 0);
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

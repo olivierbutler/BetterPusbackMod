@@ -5,14 +5,20 @@ import os
 import re
 import subprocess
 import tempfile
+import sys
 from pathlib import Path
 from towbar_source import without_towbar
-from airport_cache_source import without_airport_cache
 from route_feasibility_source import without_route_feasibility
+from airport_cache_source import without_airport_cache
 from manual_towbar_source import without_manual_towbar
+from p5_product_projection import reverse_p5
+from trace_source import without_trace
 
 repo = Path(__file__).resolve().parents[1]
-lib = repo.parent / "libacfutils"
+deps = Path(os.environ.get("BPB_DEPS_ROOT", repo / ".bpb-deps"))
+support = repo / "src/support"
+platform_flags = [f"-DAPL={int(sys.platform == 'darwin')}", "-DIBM=0",
+                  f"-DLIN={int(sys.platform != 'darwin')}"]
 controller_ref = "b5a58659c0e21c1dd9156f6dd5f3b850fa27d4e8"
 driving_ref = controller_ref
 
@@ -52,8 +58,8 @@ def steering_reference_driving(src):
 
 def source(file, ref=None):
     if ref is None:
-        return without_towbar(without_route_feasibility(file,
-            without_manual_towbar(file, (repo / "src" / file).read_text())))
+        return without_trace(without_towbar(without_route_feasibility(file,
+            without_manual_towbar(file, (repo / "src" / file).read_text()))))
     return subprocess.check_output(["git", "show", f"{ref}:src/{file}"],
                                    cwd=repo, text=True)
 
@@ -87,27 +93,27 @@ def constants(src, names):
 
 
 def protection():
-    now = source("bp.c")
+    now = without_towbar(without_airport_cache(repo, "src/bp.c",
+        without_route_feasibility("bp.c", without_manual_towbar("bp.c", reverse_p5("bp.c", (repo / "src/bp.c").read_text())))))
     base = source("bp.c", controller_ref)
-    # These three functions also contain previously merged upstream fixes.
-    # Freeze their exact post-fix bodies instead of exempting them.
-    for ref, names in (
-        ("b80cdb8c22fc3113006feefe2aa8e5bacf60582e", ("doors_refs_init", "read_acf_file_info")),
-        ("946186fcf157e2ac568f5572306c641f9eb950c6", ("acf_on_gnd_stopped",)),
-    ):
-        for name in names:
-            base = base.replace(function(base, name), function(source("bp.c", ref), name))
+    # PR89 includes upstream door-buffer fixes and additional towbar/trace
+    # integration after the historical speed reference. The P5 exact
+    # projection separately protects all of those newer function bodies.
     changed = set("""bp_gather bp_start bp_run bp_fini bp_stop bp_complete
         bp_state_init recon_handler bp_run_push bp_request_pause bp_request_resume
         pb_step_pushing pb_step_stopping turn_nosewheel push_at_speed
         tug_pos_update draw_tugs telemetry_record telemetry_begin_frame
-        telemetry_start telemetry_start_impl telemetry_refresh_speed_limits nearing_end tug_speed""".split())
+        telemetry_start telemetry_start_impl telemetry_refresh_speed_limits nearing_end tug_speed
+        doors_refs_init read_acf_file_info reorient_aircraft acf_on_gnd_stopped
+        bp_run_push_manual""".split())
     pattern = r"^(?:static\s+)?(?:void|bool_t|double|float|int|vect2_t|vehicle_pos_t)\s+(\w+)\([^;{}]*\)\s*\{"
     for name in re.findall(pattern, base, re.M):
         if name not in changed:
             assert function(now, name) == function(base, name), name
     for path in ("fast_brake_handoff.h", "bp_cam.c"):
-        assert source(path) == source(path, controller_ref), path
+        current = without_towbar(without_airport_cache(repo, f"src/{path}",
+        without_route_feasibility(path, without_manual_towbar(path, reverse_p5(path, (repo / "src" / path).read_text())))))
+        assert current == source(path, controller_ref), path
     corrected = steering_reference_bp(base)
     for name in ("nearing_end", "tug_speed"):
         assert function(now, name) == function(corrected, name), name
@@ -156,11 +162,7 @@ def prepare(temp):
             break
         current.update(extra)
     (temp / "speed_driving.inc").write_text(definitions(drv, sorted(current)) + "\n" + historical)
-    parts = []
-    for file, funcs in (("geom", "is_on_arc vect2_abs vect2_dist vect2_set_abs vect2_add vect2_sub vect2_scmul vect2_dotprod vect2_norm vect2_rot vect2_neg hdg2dir dir2hdg"),
-                        ("math", "quadratic_solve fx_lin"), ("helpers", "rel_hdg_impl")):
-        parts.append(definitions((lib / "src" / (file + ".c")).read_text(), funcs.split()))
-    (temp / "speed_geometry.inc").write_text("#define ROUND_ERROR 1e-10\n" + "\n".join(parts))
+    # Geometry is linked from the production support implementation.
     fixture = [bh[bh.index("typedef struct"):bh.index("} bp_state_t;") + len("} bp_state_t;")],
                bh[bh.index("typedef struct {", bh.index("} bp_long_state_t;")):bh.index("} push_manual_t;") + len("} push_manual_t;")],
                th[th.index("typedef enum"):th.index("} tug_t;") + len("} tug_t;")],
@@ -173,7 +175,7 @@ def prepare(temp):
         MIN_STEP_TIME PB_CRADLE_DELAY PB_START_DELAY MAX_DRIVING_AWAY_DELAY
         NEARING_END_THRESHOLD TOW_COMPLETE_TUG_STEER_THRESH TOW_COMPLETE_ACF_STEER_THRESH""")
         + "\n" + constants(tug, "TUG_MAX_ACCEL TUG_STEER_RATE TUG_FAST_STEER_RATE")
-        + "\n" + constants((lib / "src/acfutils/perf.h").read_text(),
+        + "\n" + constants((support / "base.h").read_text(),
                            r"EARTH_GRAVITY MASS2GFORCE\(m\)"))
     roots = """bp_run bp_start bp_stop bp_delete_all_segs bp_run_push
         turn_nosewheel push_at_speed tug_speed tug_pos_update tug_rear2acf_nw reorient_aircraft
@@ -201,11 +203,12 @@ def run():
             '#define main route_envelope_cases\n'
             '#include "motion_envelope_test.c"\n')
         subprocess.run([os.environ.get("CC", "cc"), "-std=c99", "-Wall", "-Wextra",
-            "-Werror", "-DDEBUG", "-D_GNU_SOURCE", "-DAPL=0", "-DIBM=0", "-DLIN=1",
+            "-Werror", "-DDEBUG", "-D_GNU_SOURCE", *platform_flags,
             "-DXPLM200=1", "-DXPLM300=1", "-DXPLM400=1", "-DBP_ENABLE_RUNTIME_TELEMETRY=1",
             "-DFROZEN=0", "-DSTEERING_FIXED=1", f"-I{temp}", f"-I{repo / 'src'}",
-            f"-I{lib / 'src'}", f"-I{lib / 'SDK/CHeaders/XPLM'}",
-            str(repo / "tests/pushback_speed_test.c"), str(lib / "src/list.c"),
+            f"-I{deps / 'sdk/4.1.1/CHeaders/XPLM'}",
+            str(repo / "tests/pushback_speed_test.c"), str(support / "list.c"),
+            str(support / "geom.c"), str(support / "math_support.c"), str(support / "strings.c"),
             str(temp / "telemetry.c"), f"-I{repo / 'tests'}", str(route_test),
             "-lm", "-o", str(binary)], check=True)
         env = dict(os.environ, BP_STEERING_BASELINE=str(

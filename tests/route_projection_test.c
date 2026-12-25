@@ -8,9 +8,9 @@
 #ifdef strlcpy
 #undef strlcpy
 #endif
-#include <acfutils/helpers.h>
-#include <acfutils/math.h>
-#include <acfutils/safe_alloc.h>
+#include "support/base.h"
+#include "support/geom.h"
+#include "support/math_support.h"
 #include <XPLMScenery.h>
 #include <XPLMUtilities.h>
 #include "driving.h"
@@ -20,7 +20,6 @@ int bp_xp_ver = 12450;
 void log_impl(const char *file, int line, const char *fmt, ...)
 { (void)file; (void)line; (void)fmt; }
 void XPLMDebugString(const char *message) { (void)message; }
-#include "projection_geometry.inc"
 
 static struct {
     double lat, lon, elevation, sx, sz;
@@ -117,8 +116,10 @@ static avl_tree_t *routes_load(void);
 static void routes_free(avl_tree_t *);
 #include "projection_loaders.inc"
 
+static int fail_table_load;
 static avl_tree_t *routes_load(void)
 {
+    if (fail_table_load) return NULL;
     avl_tree_t *tree=calloc(1,sizeof(*tree));
     route_table_create(tree);
     if (list_head(&cache)) {
@@ -237,7 +238,7 @@ static void failure_cases(void)
 
 static void loader_cases(void)
 {
-    for (unsigned legacy=0;legacy<2;legacy++) for (unsigned fail=0;fail<3;fail++) {
+    for (unsigned legacy=0;legacy<2;legacy++) for (unsigned fail=0;fail<4;fail++) {
         reset_sdk(50,-119,430); list_init(&cache);
         seg_t s=save_segment(VECT2(-27279,50101),VECT2(-27276,50099),B_TRUE);
         append(&cache,s);
@@ -246,8 +247,10 @@ static void loader_cases(void)
         list_t out; list_init(&out);
         if (fail==1) sdk.fail_probe_at=sdk.probes+1;
         if (fail==2) ((seg_t *)list_tail(&cache))->end_pos_geo.lat=NAN;
+        fail_table_load=(fail==3);
         if (legacy) route_load_legacy(s.start_pos_geo,s.start_hdg,&out);
         else route_load(s.start_pos_geo,s.start_hdg,&out);
+        fail_table_load=0;
         assert(list_count(&out)==(fail ? 0u:2u));
         assert(memcmp(list_head(&cache),&before,sizeof(before))==0);
         if (!fail) {

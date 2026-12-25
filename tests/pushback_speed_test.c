@@ -12,8 +12,10 @@
 #ifdef strlcpy
 #undef strlcpy
 #endif
-#include <acfutils/helpers.h>
-#include <acfutils/math.h>
+#include "support/base.h"
+#include "support/math_support.h"
+#include "support/string_support.h"
+#include <XPLMUtilities.h>
 #include "driving.h"
 static int telemetry_enabled = 1;
 #undef BP_ENABLE_RUNTIME_TELEMETRY
@@ -52,7 +54,6 @@ void log_impl(const char *f, int l, const char *fmt, ...)
     va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap);
     fputc('\n', stderr);
 }
-#include "speed_geometry.inc"
 #include "speed_driving.inc"
 
 
@@ -168,8 +169,6 @@ static void dr_gets(dr_t *dr, char *out, size_t n)
 { (void)dr; snprintf(out, n, "B738"); }
 static void XPLMGetNthAircraftModel(int i, char *file, char *path)
 { (void)i; strcpy(file, "test.acf"); strcpy(path, "test/test.acf"); }
-void lacf_strlcpy(char *restrict out, const char *restrict in, size_t n)
-{ if (n) snprintf(out, n, "%s", in); }
 char *mkpathname(const char *first, ...)
 {
     if (first == bp_xpdir) return strdup(first);

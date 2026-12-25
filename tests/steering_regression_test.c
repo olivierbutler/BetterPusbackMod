@@ -8,8 +8,8 @@
 #ifdef strlcpy
 #undef strlcpy
 #endif
-#include <acfutils/helpers.h>
-#include <acfutils/math.h>
+#include "support/math_support.h"
+#include <XPLMUtilities.h>
 #include "driving.h"
 #include "steering_constants.inc"
 
@@ -43,7 +43,6 @@ close_to(double got, double expected, double tolerance)
 }
 
 int bp_xp_ver = 12020;
-#include "steering_geometry.inc"
 #include "steering_driving.inc"
 
 typedef enum { LIFT_WALL_FRONT, LIFT_WALL_CENTER, LIFT_WALL_BACK } lift_wall_loc_t;

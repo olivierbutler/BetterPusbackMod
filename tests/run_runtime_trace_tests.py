@@ -12,6 +12,11 @@ windows = sys.argv[1:] == ["--windows"]
 assert not sys.argv[1:] or windows, "Usage: run_runtime_trace_tests.py [--windows]"
 runner = [os.environ.get("WINE", "wine")] if windows else []
 link_flags = ["-static"] if windows else ["-pthread"]
+platform_flags = [f"-DAPL={int(sys.platform == 'darwin' and not windows)}",
+                  f"-DIBM={int(windows)}",
+                  f"-DLIN={int(sys.platform != 'darwin' and not windows)}"]
+deps = Path(os.environ.get("BPB_DEPS_ROOT", repo / ".bpb-deps"))
+includes = [f"-I{repo / 'src'}", f"-I{deps / 'headers/mingw-std-threads'}"]
 
 
 def run_test(binary, *paths, env=None):
@@ -30,8 +35,8 @@ with tempfile.TemporaryDirectory(prefix="bpb-trace-", dir=os.environ.get("TMPDIR
         (root / "Output").mkdir(parents=True)
         binary = tmp / (mode + "-test" + (".exe" if windows else ""))
         subprocess.run([os.environ.get("CXX", "c++"), "-std=c++11", "-Wall", "-Wextra", "-Werror",
-            *link_flags, "-DBP_TRACE_FILE_BYTES=16384", *flags,
-            f"-I{repo / 'src'}", f"-I{repo.parent / 'libacfutils/src'}",
+            *link_flags, *platform_flags, "-DBP_TRACE_FILE_BYTES=16384", *flags,
+            *includes,
             str(repo / "src/trace.cpp"), str(repo / "tests/runtime_trace_test.cpp"),
             "-o", str(binary)], check=True)
         env = dict(os.environ)
@@ -40,7 +45,7 @@ with tempfile.TemporaryDirectory(prefix="bpb-trace-", dir=os.environ.get("TMPDIR
         if mode == "normal":
             file_test = tmp / ("file-test.exe" if windows else "file-test")
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++11", "-Wall", "-Wextra", "-Werror",
-                *link_flags, f"-I{repo / 'src'}", f"-I{repo.parent / 'libacfutils/src'}",
+                *link_flags, *platform_flags, *includes,
                 str(repo / "tests/runtime_trace_file_test.cpp"), "-o", str(file_test)], check=True)
             run_test(file_test, tmp)
         files = sorted((root / "Output/BetterPushback/telemetry").glob("trace_*.csv"))

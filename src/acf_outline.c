@@ -19,10 +19,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <acfutils/assert.h>
-#include <acfutils/acf_file.h>
-#include <acfutils/perf.h>
-#include <acfutils/safe_alloc.h>
+#include "support/base.h"
+#include "support/aircraft_file.h"
 
 #include "xplane.h"
 #include "acf_outline.h"
@@ -352,3 +350,5 @@ acf_outline_free(acf_outline_t *outline) {
     free(outline->pts);
     free(outline);
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

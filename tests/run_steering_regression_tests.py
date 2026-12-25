@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test production steering at 1x, including four executable negative controls.
 
-Requires a C99 compiler and the sibling libacfutils sources, not built libraries,
+Requires a C99 compiler and the BPB support sources and SDK headers, not built libraries,
 the Speed feature, a simulator, or any Git history. All generated files and
 deliberately regressed extracts stay in a temporary directory.
 """
@@ -13,6 +13,8 @@ import shlex
 import subprocess
 import sys
 import tempfile
+
+import run_pushback_speed_tests as fixture
 
 
 def function(source, name):
@@ -59,22 +61,13 @@ def main():
         subprocess.run([sys.executable, str(repo / "tests/run_pushback_speed_tests.py")],
                        check=True)
         return
-    lib = repo.parent / "libacfutils"
-    bp = (repo / "src/bp.c").read_text()
-    driving = (repo / "src/driving.c").read_text()
-    tug = (repo / "src/tug.c").read_text()
+    bp = fixture.source("bp.c")
+    driving = fixture.source("driving.c")
+    tug = fixture.source("tug.c")
     # The endpoint unit must receive the corrected pose at its real call site.
     push = function(bp, "bp_run_push")
     assert re.findall(r"\bnearing_end\(([^)]*)\)", push) == ["&corr_pos"]
 
-    geometry = "\n".join((
-        constants((lib / "src/math.c").read_text(), "ROUND_ERROR"),
-        definitions((lib / "src/geom.c").read_text(),
-            "is_on_arc vect2_abs vect2_dist vect2_set_abs vect2_add vect2_sub "
-            "vect2_scmul vect2_dotprod vect2_norm vect2_rot vect2_neg hdg2dir dir2hdg"),
-        definitions((lib / "src/math.c").read_text(), "quadratic_solve fx_lin"),
-        definitions((lib / "src/helpers.c").read_text(), "rel_hdg_impl"),
-    ))
     constant_source = "\n".join((
         constants(driving, "MIN_STEERING_ARM_LEN MAX_OFF_PATH_ANGLE "
                   "OFF_PATH_CORR_ANGLE STEER_GATE"),
@@ -122,18 +115,17 @@ def main():
                 target, before, after = mutations[variant]
                 sources[target] = replace_once(sources[target], before, after)
             (out / "steering_constants.inc").write_text(constant_source)
-            (out / "steering_geometry.inc").write_text(geometry)
             (out / "steering_driving.inc").write_text(sources["driving"])
             (out / "steering_control.inc").write_text(sources["control"])
             binary = out / "steering-test"
             subprocess.run(compiler + [
                 "-std=c99", "-Wall", "-Wextra", "-Werror", "-DDEBUG",
-                "-D_GNU_SOURCE", "-DAPL=0", "-DIBM=0", "-DLIN=1",
+                "-D_GNU_SOURCE", *fixture.platform_flags,
                 "-DXPLM200=1", "-DXPLM300=1", "-DXPLM400=1",
-                f"-I{out}", f"-I{repo / 'src'}", f"-I{lib / 'src'}",
-                f"-I{lib / 'SDK/CHeaders/XPLM'}",
+                f"-I{out}", f"-I{repo / 'src'}",
+                f"-I{fixture.deps / 'sdk/4.1.1/CHeaders/XPLM'}",
                 str(repo / "tests/steering_regression_test.c"),
-                str(lib / "src/list.c"), "-lm", "-o", str(binary),
+                *(str(fixture.support / name) for name in ("list.c", "geom.c", "math_support.c")), "-lm", "-o", str(binary),
             ], check=True)
             if variant == "production":
                 subprocess.run([str(binary), "all"], check=True)

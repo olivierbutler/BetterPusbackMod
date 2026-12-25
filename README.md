@@ -103,10 +103,9 @@ https://github.com/olivierbutler/BetterPusbackMod/releases
 
 ## Building BetterPushback
 
-To build BetterPushback, check to see you have the pre-requisites installed. The
-Linux and Windows versions are built in one step on an Ubuntu 16.04 (or
-compatible) machine and the Mac version is obviously built on macOS (10.9
-or later).
+BetterPushback uses independent, hash-locked static dependencies and its own
+support modules. See [deps/README.md](deps/README.md) for seed preparation
+and toolchain requirements.
 
 >Note: __on macOS only__ , by using the option ```-f```, the script will build also the linux and windows versions. see ```README-docker.md```. Use ```-m``` on a development build to emulate the enlarged macOS Ground Operations layout on Windows or Linux.
 
@@ -167,7 +166,7 @@ Once you have the pre-requisite build packages installed, simply run:
 ```
 $ ./build_release [-f]
 ```
-This builds the dependencies and then proceeds to build BetterPushback for the appropriate target platforms. Please note that this builds a
+This verifies the supplied dependency prefix and builds BetterPushback for the appropriate target platforms. Please note that this builds a
 stand-alone version of the plugin that is to be installed into the global
 Resources/plugins directory in X-Plane.
 ***
@@ -191,7 +190,7 @@ To add a voice set, see `data/msgs/README.txt` for the information.
 ## Running the regression tests
 
 The focused regression matrix requires a POSIX shell, a C compiler, Python 3,
-and the same sibling `libacfutils` dependency tree used by the plugin build.
+and the independent dependency prefix used by the plugin build.
 Run all current suites with:
 
 ```
@@ -244,17 +243,12 @@ mirrored to the slave. Other commands remain local.
 The Ground Operations **Call tug** button dispatches
 `BetterPushback/connect_first` through the normal command handler.
 
-### libacfutils Library Required
+### Dependency and support ownership
 
-I removed from the project. It need to by downloaded separatly. To make sure you have a matched version, take the fork in my repository.
-To connect with the library setup the Library in the "CMakeLists.txt" File in the "src" directory.
-
-file(GLOB LIBACFUTILS "../../../libs/libacfutils")
-
-As I found out in the last view days the relation to this library are very hard and many issues come from here ... it is not possible to splitup the library.
-
-The library can be found here:
-https://github.com/olivierbutler/libacfutils
+The plugin no longer links libacfutils. The support modules and their
+provenance are documented in [src/support/README.md](src/support/README.md).
+A matching verified third-party dependency seed must be supplied separately;
+see [deps/README.md](deps/README.md).
 
 ### CREDIT
 

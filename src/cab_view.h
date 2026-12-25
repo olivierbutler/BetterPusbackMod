@@ -19,7 +19,7 @@
 #ifndef    _CAB_VIEW_H_
 #define    _CAB_VIEW_H_
 
-#include <acfutils/types.h>
+#include "support/base.h"
 
 #ifdef    __cplusplus
 extern "C" {
@@ -43,3 +43,5 @@ void cab_view_stop(void);
 #endif
 
 #endif    /* _CAB_VIEW_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

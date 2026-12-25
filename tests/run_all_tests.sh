@@ -2,6 +2,11 @@
 set -eu
 
 test_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+repo_dir=$(CDPATH= cd -- "$test_dir/.." && pwd)
+export BPB_DEPS_ROOT="${BPB_DEPS_ROOT:-$repo_dir/.bpb-deps}"
+if [ "${BPB_TEST_MIGRATION:-0}" = 1 ]; then
+    python3 "$test_dir/p5_product_projection.py"
+fi
 
 python3 "$test_dir/run_towbar_approach_tests.py"
 python3 "$test_dir/run_reload_safety_tests.py"
@@ -55,11 +60,7 @@ python3 "$test_dir/run_airport_catalog_parser_tests.py"
 python3 "$test_dir/run_airport_catalog_cache_tests.py"
 python3 "$test_dir/run_airport_cache_shell_tests.py"
 python3 "$test_dir/run_airport_cache_activation_tests.py"
-if [ -n "${BPB_TEST_LIBACFUTILS:-}" ]; then
-    python3 "$test_dir/run_airport_catalog_inprocess_tests.py"
-else
-    printf 'Pinned-library differential and in-plugin integration: set BPB_TEST_LIBACFUTILS to enable.\n'
-fi
+python3 "$test_dir/run_airport_catalog_inprocess_tests.py"
 
 printf 'Running runtime telemetry disabled test\n'
 repo_dir=$(CDPATH= cd -- "$test_dir/.." && pwd)
@@ -71,11 +72,21 @@ for test in motion_force_test motion_envelope_test; do
         "$test_dir/$test.c" -lm -o "$telemetry_test_dir/$test"
     "$telemetry_test_dir/$test"
 done
-cc -std=c99 -Wall -Wextra -Werror \
-    -I"$repo_dir/src" -I"$repo_dir/../libacfutils/src" \
+platform="-DAPL=0 -DIBM=0 -DLIN=1"
+if [ "$(uname)" = Darwin ]; then
+    platform="-DAPL=1 -DIBM=0 -DLIN=0"
+fi
+cc -std=c99 -Wall -Wextra -Werror $platform \
+    -I"$repo_dir/src" \
     "$repo_dir/src/telemetry.c" "$test_dir/telemetry_disabled_test.c" \
     -lm -o "$telemetry_test_dir/telemetry_disabled_test"
 "$telemetry_test_dir/telemetry_disabled_test" \
     "$telemetry_test_dir/must_not_exist.csv"
 
+python3 "$test_dir/run_support_golden_tests.py"
+if [ "${BPB_TEST_MIGRATION:-0}" = 1 ]; then
+    python3 "$test_dir/run_support_controller_differential.py" --support-only --migration-parity
+else
+    python3 "$test_dir/run_support_controller_differential.py" --support-only
+fi
 printf 'All BetterPushback regression tests passed.\n'

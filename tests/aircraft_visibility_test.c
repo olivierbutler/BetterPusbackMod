@@ -6,14 +6,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef unsigned int bool_t;
-#define B_FALSE 0
-#define B_TRUE 1
-#define ASSERT assert
+#include "support/string_support.h"
+#include "support/parser.h"
 #define BP_ERROR_LOG ""
-#define logMsg(...) ((void)0)
-#define safe_malloc malloc
-#define safe_calloc calloc
+void log_impl(const char *file, int line, const char *fmt, ...)
+{ (void)file; (void)line; (void)fmt; }
 
 #include "aircraft_visibility_types.inc"
 
@@ -51,11 +48,6 @@ static void XPLMGetNthAircraftModel(int index, char *name, char *path) {
     snprintf(name, 512, "fixture.acf");
     snprintf(path, 512, "%s", model_path);
 }
-static size_t test_strlcpy(char *dest, const char *src, size_t size) {
-    snprintf(dest, size, "%s", src); return strlen(src);
-}
-#undef strlcpy
-#define strlcpy test_strlcpy
 static void nw_reset_basis(void) {}
 static void bp_nosewheel_status_invalidate(int reason) { (void)reason; }
 static void ground_ops_ui_set_legacy_visibility(bool_t value) { visible = value; }
