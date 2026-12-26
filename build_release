@@ -171,4 +171,6 @@ install_tug_files
 install_override_files
 install_font_files
 
+zip -r "$ZIP_DELIVERY_FILE" BetterPushback
+
 set +e
