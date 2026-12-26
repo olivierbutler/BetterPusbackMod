@@ -61,7 +61,7 @@ static bool_t inited = B_FALSE;
 bool_t setup_view_callback_is_alive = B_FALSE;
 
 #define MAIN_WINDOW_W 740
-#define MAIN_WINDOW_H 515
+#define MAIN_WINDOW_H 489
 
 #define ROUNDED 8.0f
 #define TOOLTIP_BG_COLOR ImVec4(0.2f, 0.3f, 0.8f, 1.0f)
@@ -70,8 +70,9 @@ bool_t setup_view_callback_is_alive = B_FALSE;
 
 #define MONITOR_AUTO -1
 
+#define COPYRIGHT_TITLE "BetterPushback " BP_PLUGIN_VERSION
 #define COPYRIGHT1                                                             \
-  "BetterPushback " BP_PLUGIN_VERSION "   © 2017-" COPYRIGHT_YEAR          \
+  "© 2017-" COPYRIGHT_YEAR                                                     \
   " S.Kiselkov, Robwell, O.Butler, Ezsimulations, Wahltho. All rights reserved."
 #define COPYRIGHT2                                                             \
   "BetterPushback is open-source software. See COPYING for more information."
@@ -686,6 +687,55 @@ bool_t SettingsWindow::comboList(comboList_t *list, const char *tip,
     list->selected = 0;
   }
 
+  // Check if any entry requires XPImgWindow::fontChinese (only language_list).
+  // All standard combos delegate directly to stock ImGee MouseWheelCombo for
+  // full Lens-UI focus latching, ResizeNS across both preview header & popup,
+  // and zero-flash click tooltip dismissal.
+  bool has_chinese = false;
+  for (size_t i = 0; i < list->list_size; i++) {
+    if (list->combo_list[i].use_chinese) {
+      has_chinese = true;
+      break;
+    }
+  }
+
+  if (!has_chinese) {
+    std::vector<const char *> labels;
+    labels.reserve(list->list_size);
+    for (size_t i = 0; i < list->list_size; i++) {
+      labels.push_back(_(list->combo_list[i].string));
+    }
+    const ImVec2 comboMin = ImGui::GetCursorScreenPos();
+    const ImVec2 comboMax(comboMin.x + ImGui::CalcItemWidth(),
+                          comboMin.y + ImGui::GetFrameHeight());
+    if (ImGui::MouseWheelCombo(list->name, &list->selected, labels.data(),
+                               static_cast<int>(labels.size()), -1, false,
+                               item_tips)) {
+      is_changed = B_TRUE;
+    }
+    if (tip && tip[0] != '\0') {
+      const bool popupOpen =
+          ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+      const bool overClosed =
+          !popupOpen && !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+          !ImGui::IsItemActive() &&
+          ImGui::IsMouseHoveringRect(comboMin, comboMax) &&
+          ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+      if (popupOpen || ImGui::IsMouseDown(ImGuiMouseButton_Left) ||
+          ImGui::IsItemActive() || is_changed) {
+        ImGui::TimedTooltip::ClearActiveTooltip();
+      } else {
+        ImGui::TimedTooltip::TextProxy(ImGui::GetID(list->name), overClosed,
+                                       "%s", tip);
+      }
+    }
+    return is_changed;
+  }
+
+  // Custom multi-font path (language_list with Chinese glyph entry)
+  const ImVec2 comboMin = ImGui::GetCursorScreenPos();
+  const ImVec2 comboMax(comboMin.x + ImGui::CalcItemWidth(),
+                        comboMin.y + ImGui::GetFrameHeight());
   comboList_t_ combo_previous = list->combo_list[list->selected];
   if (combo_previous.use_chinese) {
     ImGui::PushFont(XPImgWindow::fontChinese, 0.0f);
@@ -697,25 +747,34 @@ bool_t SettingsWindow::comboList(comboList_t *list, const char *tip,
     ImGui::PopFont();
   }
   if (!lang_combo) {
-    const ImGuiID comboId = ImGui::GetItemID();
-    const bool comboHovered = ImGui::IsItemHovered();
     if (ImGui::CycleItemOnMouseWheel(&list->selected,
                                      static_cast<int>(list->list_size), false,
                                      true)) {
       is_changed = B_TRUE;
     }
     if (tip && tip[0] != '\0') {
-      const bool showClosedTip =
-          comboHovered && !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
-          !ImGui::IsItemClicked(ImGuiMouseButton_Left) &&
-          !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
-      ImGui::TimedTooltip::TextProxy(comboId, showClosedTip, "%s", tip);
+      const bool popupOpen =
+          ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+      const bool overClosed =
+          !popupOpen && !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+          !ImGui::IsItemActive() && ImGui::IsItemHovered();
+      if (popupOpen || ImGui::IsMouseDown(ImGuiMouseButton_Left) ||
+          ImGui::IsItemActive() || is_changed) {
+        ImGui::TimedTooltip::ClearActiveTooltip();
+      } else {
+        ImGui::TimedTooltip::TextProxy(ImGui::GetID(list->name), overClosed,
+                                       "%s", tip);
+      }
     }
   } else {
+    ImGui::TimedTooltip::ClearActiveTooltip();
+    ImGui::TimedTooltip::MarkItemInteracted();
     ImGui::SetWindowFontScale(prefs_chrome_state().GetZoom());
     const bool popupHovered =
         ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-    if (popupHovered) {
+    const bool previewHovered =
+        ImGui::IsMouseHoveringRect(comboMin, comboMax, false);
+    if (popupHovered || previewHovered) {
       ImGui::Detail::SetActiveMouseCursor(ImGuiMouseCursor_ResizeNS);
       float wheel = ImGui::GetMouseWheelV(true);
       if (wheel != 0.0f && list->list_size > 1) {
@@ -742,9 +801,6 @@ bool_t SettingsWindow::comboList(comboList_t *list, const char *tip,
       }
       if (ImGui::IsItemHovered()) {
         ImGui::Detail::SetActiveMouseCursor(ImGuiMouseCursor_ResizeNS);
-      }
-      if (item_tips && item_tips[i] && item_tips[i][0] != '\0') {
-        Tooltip(item_tips[i]);
       }
       if (list->combo_list[i].use_chinese) {
         ImGui::PopFont();
@@ -867,7 +923,7 @@ void SettingsWindow::buildInterface() {
     const ImGuiStyle &st = ImGui::GetStyle();
     const int reqMinH =
         chromeH +
-        static_cast<int>(std::ceil(441.0f * mCommittedZoom + st.WindowPadding.y));
+        static_cast<int>(std::ceil(415.0f * mCommittedZoom + st.WindowPadding.y));
     const float padX = st.WindowPadding.x * 2.0f;
     const float chromeMinW = ImGui::CalcChromeMinWidth(mChromeConfig, &host) + padX;
     const int reqMinW = (std::max)(
@@ -916,12 +972,12 @@ void SettingsWindow::buildPreferencesContent() {
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
                       ImVec2(baseStyle.ItemSpacing.x, scaledItemSpY));
   // Exact height of the footer rendered after EndTabBar():
-  //   spacing + Save button + gap + COPYRIGHT1 + COPYRIGHT2 + TOOLTIP_HINT + bottom pad
+  //   spacing + Save button + gap + COPYRIGHT_TITLE + COPYRIGHT1 + COPYRIGHT2 + TOOLTIP_HINT + bottom pad
   const float lineH = ImGui::GetTextLineHeightWithSpacing();
   const float frameH = ImGui::GetFrameHeightWithSpacing();
-  const float footerTextGap = std::round(10.0f * zoom);
+  const float footerTextGap = std::round(14.0f * zoom);
   const float footerHeight =
-      scaledItemSpY + frameH + footerTextGap + scaledItemSpY + lineH * 3.0f + 10.0f;
+      scaledItemSpY + frameH + footerTextGap + scaledItemSpY + lineH * 4.0f + 12.0f;
 
   auto setupTwoColTable = [&]() {
     ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthStretch, 0.42f);
@@ -1566,6 +1622,7 @@ void SettingsWindow::buildPreferencesContent() {
 
   ImGui::Dummy(ImVec2(0.0f, footerTextGap));
 
+  CenterText(COPYRIGHT_TITLE);
   CenterText(_(COPYRIGHT1));
   if (for_credit > 4) {
     CenterText("Thanks and Credit to slgoldberg for better pushing me :)");
