@@ -60,9 +60,9 @@ conf_t *bp_conf = NULL;
 static bool_t inited = B_FALSE;
 bool_t setup_view_callback_is_alive = B_FALSE;
 
-#define MAIN_WINDOW_W 840
+#define MAIN_WINDOW_W 858
 #define TABS_HEIGHT 340
-#define MAIN_WINDOW_H (TABS_HEIGHT + 265)
+#define MAIN_WINDOW_H (TABS_HEIGHT + 269)
 
 #define ROUNDED 8.0f
 #define TOOLTIP_BG_COLOR ImVec4(0.2f, 0.3f, 0.8f, 1.0f)
@@ -802,6 +802,17 @@ ImGuiWindowFlags_ SettingsWindow::beforeBegin() {
       ImgWindowChrome::MakeHost(*this, IsResizableDecoration(), true,
                                 WindowAnchor::TopLeft(), 0.0f);
   ImgWindowChrome::ApplyWindowBgAlpha(host, chrome);
+
+  // Clear ImgWindow's in-sim self-resize grab borders (left/right/bottom = 15px,
+  // top = 5px) so Row-1 [X] Close and [Pop-Out] buttons sit 100% inside ImGui's
+  // interactive content area (matches FWLLuiGeeWindow.cpp / ImgDocWindow.h).
+  ImGuiStyle &st = ImGui::GetStyle();
+  if (GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable) {
+    st.WindowPadding = IsInsideSim() ? ImVec2(17.0f, 10.0f) : ImVec2(8.0f, 8.0f);
+  } else {
+    st.WindowPadding = ImVec2(8.0f, 8.0f);
+  }
+
   return static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_NoScrollbar |
                                         ImGuiWindowFlags_NoScrollWithMouse);
 }
@@ -856,6 +867,7 @@ void SettingsWindow::buildPreferencesContent() {
     if (ImGui::BeginTabItem(_("User interface"))) {
       const float tabChildHeight =
           (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
       ImGui::BeginChild("FixedHeightArea1", ImVec2(0, tabChildHeight), true);
       ImGui::SetWindowFontScale(zoom);
       float combowithWidth = ImGui::GetContentRegionAvail().x * 0.45f;
@@ -1036,11 +1048,13 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::EndTable();
       }
       ImGui::EndChild();
+      ImGui::PopStyleVar();
       ImGui::EndTabItem();
     }
     if (ImGui::BeginTabItem(_("Settings related to the current aircraft"))) {
       const float tabChildHeight =
           (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
       ImGui::BeginChild("FixedHeightArea2", ImVec2(0, tabChildHeight), true);
       ImGui::SetWindowFontScale(zoom);
       float combowithWidth = ImGui::GetContentRegionAvail().x * 0.45f;
@@ -1162,12 +1176,14 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::EndTable();
       }
       ImGui::EndChild();
+      ImGui::PopStyleVar();
       ImGui::EndTabItem();
     }
 
     if (ImGui::BeginTabItem(_("Miscellaneous"))) {
       const float tabChildHeight =
           (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
       ImGui::BeginChild("FixedHeightArea3", ImVec2(0, tabChildHeight), true);
       ImGui::SetWindowFontScale(zoom);
       float combowithWidth = ImGui::GetContentRegionAvail().x * 0.45f;
@@ -1327,11 +1343,13 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::EndTable();
       }
       ImGui::EndChild();
+      ImGui::PopStyleVar();
       ImGui::EndTabItem();
     }
     if (ImGui::BeginTabItem(_("Audio settings"))) {
       const float tabChildHeight =
           (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 8.0f));
       ImGui::BeginChild("FixedHeightArea4", ImVec2(0, tabChildHeight), true);
       ImGui::SetWindowFontScale(zoom);
       float combowithWidth = ImGui::GetContentRegionAvail().x * 0.45f;
@@ -1380,6 +1398,7 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::EndTable();
       }
       ImGui::EndChild();
+      ImGui::PopStyleVar();
       ImGui::EndTabItem();
     }
 
