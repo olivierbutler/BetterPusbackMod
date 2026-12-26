@@ -60,9 +60,8 @@ conf_t *bp_conf = NULL;
 static bool_t inited = B_FALSE;
 bool_t setup_view_callback_is_alive = B_FALSE;
 
-#define MAIN_WINDOW_W 840
-#define TABS_HEIGHT 340
-#define MAIN_WINDOW_H (TABS_HEIGHT + 265)
+#define MAIN_WINDOW_W 740
+#define MAIN_WINDOW_H 489
 
 #define ROUNDED 8.0f
 #define TOOLTIP_BG_COLOR ImVec4(0.2f, 0.3f, 0.8f, 1.0f)
@@ -71,8 +70,9 @@ bool_t setup_view_callback_is_alive = B_FALSE;
 
 #define MONITOR_AUTO -1
 
+#define COPYRIGHT_TITLE "BetterPushback " BP_PLUGIN_VERSION
 #define COPYRIGHT1                                                             \
-  "BetterPushback " BP_PLUGIN_VERSION "   © 2017-" COPYRIGHT_YEAR          \
+  "© 2017-" COPYRIGHT_YEAR                                                     \
   " S.Kiselkov, Robwell, O.Butler, Ezsimulations, Wahltho. All rights reserved."
 #define COPYRIGHT2                                                             \
   "BetterPushback is open-source software. See COPYING for more information."
@@ -334,7 +334,8 @@ public:
   void Tooltip(const char *tip);
   void LabelWithTooltip(const char *label, const char *tip);
   bool_t CheckboxWithTooltip(const char *id, bool_t *val, const char *tip);
-  bool_t comboList(comboList_t *list, const char *tip = nullptr);
+  bool_t comboList(comboList_t *list, const char *tip = nullptr,
+                   const char *const *item_tips = nullptr);
   bool_t save_disabled;
 
   ~SettingsWindow() {
@@ -351,6 +352,7 @@ public:
 private:
   ImGui::WindowChromeConfig mChromeConfig;
   bool mChromeThemeApplied = false;
+  float mCommittedZoom = 1.0f;
   const char *lang;
   bool_t is_chinese;
   lang_pref_t lang_pref;
@@ -397,20 +399,22 @@ SettingsWindow::SettingsWindow(WndMode _mode)
                   WndRect(0, MAIN_WINDOW_H, MAIN_WINDOW_W, 0)),
       is_destroy(B_FALSE), for_credit(0), save_disabled(bp_started) {
   SetWindowTitle(_("BetterPushback Preferences"));
-  SetWindowResizingLimits(540, 440, 1600, 1100);
+  SetWindowResizingLimits(700, 440, 1600, 1100);
   mChromeConfig.title = _("BetterPushback Preferences");
   mChromeConfig.tier = ImGui::WindowChromeTier::Panel;
-  mChromeConfig.width_policy = ImGui::WindowChromeWidthPolicy::AdaptiveCollapse;
+  mChromeConfig.width_policy = ImGui::WindowChromeWidthPolicy::MinWidthLock;
   mChromeConfig.enable_row1 = true;
   mChromeConfig.enable_close_button = true;
   mChromeConfig.enable_popout_button = true;
   mChromeConfig.enable_zoom = true;
+  mChromeConfig.zoom_commit_delay_sec = 0.50f;
   mChromeConfig.enable_fit = true;
   mChromeConfig.enable_theme = true;
   mChromeConfig.enable_glass = true;
   mChromeConfig.enable_opacity = true;
   mChromeConfig.enable_cursor_toggle = true;
   ImGui::WindowChromeState &chrome = prefs_chrome_state();
+  mCommittedZoom = chrome.GetZoom();
   SetImgCursorHandling(chrome.dynamic_cursors);
   SetCurrentZoomScale(chrome.GetZoom());
   if (std::fabs(chrome.GetZoom() - 1.0f) > 0.0005f) {
@@ -673,7 +677,8 @@ void SettingsWindow::comboList_free(comboList_t *list) {
   list->list_size = 0;
 }
 
-bool_t SettingsWindow::comboList(comboList_t *list, const char *tip) {
+bool_t SettingsWindow::comboList(comboList_t *list, const char *tip,
+                                 const char *const *item_tips) {
   bool_t is_changed = B_FALSE;
   if (!list || !list->combo_list || list->list_size == 0)
     return B_FALSE;
@@ -682,6 +687,55 @@ bool_t SettingsWindow::comboList(comboList_t *list, const char *tip) {
     list->selected = 0;
   }
 
+  // Check if any entry requires XPImgWindow::fontChinese (only language_list).
+  // All standard combos delegate directly to stock ImGee MouseWheelCombo for
+  // full Lens-UI focus latching, ResizeNS across both preview header & popup,
+  // and zero-flash click tooltip dismissal.
+  bool has_chinese = false;
+  for (size_t i = 0; i < list->list_size; i++) {
+    if (list->combo_list[i].use_chinese) {
+      has_chinese = true;
+      break;
+    }
+  }
+
+  if (!has_chinese) {
+    std::vector<const char *> labels;
+    labels.reserve(list->list_size);
+    for (size_t i = 0; i < list->list_size; i++) {
+      labels.push_back(_(list->combo_list[i].string));
+    }
+    const ImVec2 comboMin = ImGui::GetCursorScreenPos();
+    const ImVec2 comboMax(comboMin.x + ImGui::CalcItemWidth(),
+                          comboMin.y + ImGui::GetFrameHeight());
+    if (ImGui::MouseWheelCombo(list->name, &list->selected, labels.data(),
+                               static_cast<int>(labels.size()), -1, false,
+                               item_tips)) {
+      is_changed = B_TRUE;
+    }
+    if (tip && tip[0] != '\0') {
+      const bool popupOpen =
+          ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+      const bool overClosed =
+          !popupOpen && !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+          !ImGui::IsItemActive() &&
+          ImGui::IsMouseHoveringRect(comboMin, comboMax) &&
+          ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+      if (popupOpen || ImGui::IsMouseDown(ImGuiMouseButton_Left) ||
+          ImGui::IsItemActive() || is_changed) {
+        ImGui::TimedTooltip::ClearActiveTooltip();
+      } else {
+        ImGui::TimedTooltip::TextProxy(ImGui::GetID(list->name), overClosed,
+                                       "%s", tip);
+      }
+    }
+    return is_changed;
+  }
+
+  // Custom multi-font path (language_list with Chinese glyph entry)
+  const ImVec2 comboMin = ImGui::GetCursorScreenPos();
+  const ImVec2 comboMax(comboMin.x + ImGui::CalcItemWidth(),
+                        comboMin.y + ImGui::GetFrameHeight());
   comboList_t_ combo_previous = list->combo_list[list->selected];
   if (combo_previous.use_chinese) {
     ImGui::PushFont(XPImgWindow::fontChinese, 0.0f);
@@ -698,10 +752,30 @@ bool_t SettingsWindow::comboList(comboList_t *list, const char *tip) {
                                      true)) {
       is_changed = B_TRUE;
     }
-    Tooltip(tip);
+    if (tip && tip[0] != '\0') {
+      const bool popupOpen =
+          ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+      const bool overClosed =
+          !popupOpen && !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+          !ImGui::IsItemActive() && ImGui::IsItemHovered();
+      if (popupOpen || ImGui::IsMouseDown(ImGuiMouseButton_Left) ||
+          ImGui::IsItemActive() || is_changed) {
+        ImGui::TimedTooltip::ClearActiveTooltip();
+      } else {
+        ImGui::TimedTooltip::TextProxy(ImGui::GetID(list->name), overClosed,
+                                       "%s", tip);
+      }
+    }
   } else {
+    ImGui::TimedTooltip::ClearActiveTooltip();
+    ImGui::TimedTooltip::MarkItemInteracted();
     ImGui::SetWindowFontScale(prefs_chrome_state().GetZoom());
-    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
+    const bool popupHovered =
+        ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    const bool previewHovered =
+        ImGui::IsMouseHoveringRect(comboMin, comboMax, false);
+    if (popupHovered || previewHovered) {
+      ImGui::Detail::SetActiveMouseCursor(ImGuiMouseCursor_ResizeNS);
       float wheel = ImGui::GetMouseWheelV(true);
       if (wheel != 0.0f && list->list_size > 1) {
         int step = (wheel < 0.0f) ? 1 : -1;
@@ -721,9 +795,12 @@ bool_t SettingsWindow::comboList(comboList_t *list, const char *tip) {
       if (list->combo_list[i].use_chinese) {
         ImGui::PushFont(XPImgWindow::fontChinese, 0.0f);
       }
-      if (ImGui::SelectableLink(_(list->combo_list[i].string), is_selected)) {
+      if (ImGui::Selectable(_(list->combo_list[i].string), is_selected)) {
         is_changed = (list->selected != i);
         list->selected = i;
+      }
+      if (ImGui::IsItemHovered()) {
+        ImGui::Detail::SetActiveMouseCursor(ImGuiMouseCursor_ResizeNS);
       }
       if (list->combo_list[i].use_chinese) {
         ImGui::PopFont();
@@ -801,7 +878,8 @@ ImGuiWindowFlags_ SettingsWindow::beforeBegin() {
   const ImGui::WindowChromeHost host =
       ImgWindowChrome::MakeHost(*this, IsResizableDecoration(), true,
                                 WindowAnchor::TopLeft(), 0.0f);
-  ImgWindowChrome::ApplyWindowBgAlpha(host, chrome);
+  ImgWindowChrome::PrepareFrameStyle(*this, host, chrome);
+
   return static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_NoScrollbar |
                                         ImGuiWindowFlags_NoScrollWithMouse);
 }
@@ -820,6 +898,37 @@ void SettingsWindow::buildInterface() {
   ImGui::DrawWindowChromeBackdrop(host, chrome);
   const ImGui::WindowChromeActions act =
       ImGui::DrawWindowChromeBar(mChromeConfig, host, chrome);
+
+  // Scale minimum window limits strictly against COMMITTED zoom so the
+  // zoom_commit_delay_sec debounce ratchet stays intact while preventing any
+  // tab from ever becoming short enough to spawn a scrollbar.
+  if (act.zoom_committed) {
+    mCommittedZoom = act.to_zoom;
+  }
+  {
+    const int chromeH =
+        (act.measured_chrome_h > 0.0f)
+            ? static_cast<int>(std::ceil(act.measured_chrome_h))
+            : ((GetUnscaledChromeHeight() > 0) ? GetUnscaledChromeHeight() : 64);
+    const ImGuiStyle &st = ImGui::GetStyle();
+    const int reqMinH =
+        chromeH +
+        static_cast<int>(std::ceil(415.0f * mCommittedZoom + st.WindowPadding.y));
+    const float padX = st.WindowPadding.x * 2.0f;
+    const float chromeMinW = ImGui::CalcChromeMinWidth(mChromeConfig, &host) + padX;
+    const int reqMinW = (std::max)(
+        static_cast<int>(std::ceil(chromeMinW)),
+        static_cast<int>(std::ceil(680.0f * mCommittedZoom + padX)));
+    const int reqMaxW = (std::max)(1600, reqMinW + 400);
+    const int reqMaxH = (std::max)(1100, reqMinH + 300);
+    int curMinW = 0, curMinH = 0, curMaxW = 0, curMaxH = 0;
+    GetWindowResizingLimits(curMinW, curMinH, curMaxW, curMaxH);
+    if (curMinW != reqMinW || curMinH != reqMinH || curMaxW != reqMaxW ||
+        curMaxH != reqMaxH) {
+      SetWindowResizingLimits(reqMinW, reqMinH, reqMaxW, reqMaxH);
+    }
+  }
+
   ImgWindowChrome::ApplyActions(*this, mChromeConfig, host, chrome, act, true,
                                 false);
 
@@ -842,40 +951,86 @@ void SettingsWindow::buildInterface() {
 }
 
 void SettingsWindow::buildPreferencesContent() {
-  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ROUNDED);
   const float zoom = prefs_chrome_state().GetZoom();
+  const ImGuiStyle &baseStyle = ImGui::GetStyle();
+  const float scaledFramePadY = (std::max)(1.0f, std::floor(baseStyle.FramePadding.y * zoom));
+  const float scaledItemSpY = (std::max)(1.0f, std::floor(baseStyle.ItemSpacing.y * zoom));
+  const float scaledWinPadY = (std::max)(2.0f, std::floor(8.0f * zoom));
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ROUNDED);
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                      ImVec2(baseStyle.FramePadding.x, scaledFramePadY));
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
+                      ImVec2(baseStyle.ItemSpacing.x, scaledItemSpY));
   // Exact height of the footer rendered after EndTabBar():
-  //   spacer + Save button + spacer + COPYRIGHT1 + COPYRIGHT2 + spacer + TOOLTIP_HINT
+  //   spacing + Save button + gap + COPYRIGHT_TITLE + COPYRIGHT1 + COPYRIGHT2 + TOOLTIP_HINT + bottom pad
   const float lineH = ImGui::GetTextLineHeightWithSpacing();
   const float frameH = ImGui::GetFrameHeightWithSpacing();
+  const float footerTextGap = std::round(14.0f * zoom);
   const float footerHeight =
-      frameH + lineH * 6.0f + ImGui::GetStyle().ItemSpacing.y * 2.0f + 4.0f;
+      scaledItemSpY + frameH + footerTextGap + scaledItemSpY + lineH * 4.0f + 12.0f;
+
+  auto setupTwoColTable = [&]() {
+    ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthStretch, 0.42f);
+    ImGui::TableSetupColumn("Control", ImGuiTableColumnFlags_WidthStretch, 0.58f);
+  };
+
+  static const char *const kPushbackIfaceTips[] = {
+      "Modern floating Ground Operations panel with step-by-step pushback status and actions.",
+      "Classic translucent screen-edge action icons (legacy mode)."
+  };
+  static const char *const kCrewLangTips[] = {
+      "Speak your UI language at domestic airports and English at foreign airports.",
+      "Always speak your UI language regardless of airport country.",
+      "Always speak English at every airport."
+  };
+  static const char *const kGroundOpsSizeTips[] = {
+      "Standard compact Ground Operations panel scale.",
+      "Larger Ground Operations panel for high-DPI or wide displays.",
+      "Extra-large Ground Operations panel for maximum readability."
+  };
+  static const char *const kDoorsCheckTips[] = {
+      "Warn about open doors/GPU/ASU and pause pushback until closed.",
+      "Warn about open doors/GPU/ASU without blocking pushback.",
+      "Disable door, GPU, and ASU status checks."
+  };
+  static const char *const kHideMagicGlobalTips[] = {
+      "Use each aircraft's individual magic-squares visibility setting.",
+      "Always show the legacy magic squares.",
+      "Always hide the legacy magic squares across all aircraft."
+  };
+  static const char *const kSpeedTips[] = {
+      "Realistic 1x pushback speed.",
+      "50% faster pushback (1.5x).",
+      "Double pushback speed (2x)."
+  };
 
   if (ImGui::BeginTabBar("MyTabBar")) {
     // Tab 1
-    if (ImGui::BeginTabItem(_("User interface"))) {
+    bool tab1 = ImGui::BeginTabItem(_("User interface"));
+    ImGui::AttachItemCursor(ImGuiMouseCursor_Hand);
+    Tooltip(_("Language, pushback interface mode, ground crew audio, and Ground Operations panel settings."));
+    if (tab1) {
       const float tabChildHeight =
           (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
+                          ImVec2(8.0f, scaledWinPadY));
       ImGui::BeginChild("FixedHeightArea1", ImVec2(0, tabChildHeight), true);
       ImGui::SetWindowFontScale(zoom);
-      float combowithWidth = ImGui::GetContentRegionAvail().x * 0.45f;
       if (ImGui::BeginTable("##main_table", 2,
-                            ImGuiTableFlags_SizingStretchSame,
+                            ImGuiTableFlags_SizingStretchProp,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+        setupTwoColTable();
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
-        ImGui::Text(" ");
-
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(_("User interface"));
 
         if (is_chinese) {
           ImGui::PopFont();
         }
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
+        ImGui::SetNextItemWidth(-FLT_MIN);
         if (comboList(&language_list)) {
           conf_set_str(bp_conf, "lang",
                        language_list.combo_list[language_list.selected].value);
@@ -886,13 +1041,14 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::TableNextRow();
 
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Pushback interface"),
                          _(pushback_interface_tooltip));
 
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
+        ImGui::SetNextItemWidth(-FLT_MIN);
         if (comboList(&pushback_interface_list,
-                      _(pushback_interface_tooltip))) {
+                      _(pushback_interface_tooltip), kPushbackIfaceTips)) {
           bp_interface_mode_t requested =
               bp_interface_mode_normalize(pushback_interface_list.selected);
           if (bp_set_interface_mode(requested)) {
@@ -906,25 +1062,30 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::TableNextRow();
 
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Ground crew audio"), _(crew_language_tooltip));
 
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
-        if (comboList(&crew_lang_list, _(crew_language_tooltip))) {
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (comboList(&crew_lang_list, _(crew_language_tooltip),
+                      kCrewLangTips)) {
           conf_set_i(bp_conf, "lang_pref", crew_lang_list.selected);
         }
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Ground crew audio volume"),
                          _(ground_crew_audio_volume_tooltip));
 
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
+        ImGui::SetNextItemWidth(-FLT_MIN);
         float temp = bp_ground_crew_audio_volume * 100.0f;
-        if (ImGui::MouseWheelSlider("##ground_crew_audio_volume", &temp, 10.0f,
-                                    100.0f, "%.0f %%",
-                                    ImGuiSliderFlags_AlwaysClamp, 5.0f)) {
+        if (ImGui::MouseWheelSliderWithReset("##ground_crew_audio_volume",
+                                             &temp, 100.0f, 10.0f, 100.0f,
+                                             "%.0f %%",
+                                             ImGuiSliderFlags_AlwaysClamp,
+                                             5.0f)) {
           bp_ground_crew_audio_volume = temp / 100.0f;
           conf_set_f(bp_conf, "ground_crew_audio_volume",
                      bp_ground_crew_audio_volume);
@@ -934,11 +1095,12 @@ void SettingsWindow::buildPreferencesContent() {
         if (monitor_list.list_size) {
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
+          ImGui::AlignTextToFramePadding();
           LabelWithTooltip(_("User interface on monitor #"),
                            _(monitor_tooltip));
 
           ImGui::TableNextColumn();
-          ImGui::SetNextItemWidth(combowithWidth);
+          ImGui::SetNextItemWidth(-FLT_MIN);
           if (comboList(&monitor_list, _(monitor_tooltip))) {
             conf_set_i(bp_conf, "monitor_id", monitor_list.selected - 1);
           }
@@ -946,15 +1108,15 @@ void SettingsWindow::buildPreferencesContent() {
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
-        ImGui::Text(" ");
-        ImGui::TableNextRow();
+        ImGui::Dummy(ImVec2(0.0f, std::floor(6.0f * zoom)));
+        ImGui::TableNextColumn();
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImVec2 rowMin = ImGui::GetItemRectMin();
         ImGui::TextUnformatted(_("Ground Operations interface"));
         ImGui::TableNextColumn();
-        ImGui::Text(" ");
+        ImGui::Dummy(ImVec2(0.0f, 0.0f));
         // Draw bottom border for the section header row
         ImVec2 rowMax = ImGui::GetItemRectMax();
         ImVec2 rowBottomStart = ImVec2(rowMin.x, rowMax.y);
@@ -975,13 +1137,14 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::TableNextRow();
 
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Ground Operations interface size"),
                          _(ground_ops_ui_size_tooltip));
 
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
+        ImGui::SetNextItemWidth(-FLT_MIN);
         if (comboList(&ground_ops_ui_size_list,
-                      _(ground_ops_ui_size_tooltip))) {
+                      _(ground_ops_ui_size_tooltip), kGroundOpsSizeTips)) {
           ground_ops_ui_size = ground_ops_ui_size_list.selected;
           conf_set_i(bp_conf, "ground_ops_ui_size", ground_ops_ui_size);
           ground_ops_ui_set_size(
@@ -990,6 +1153,7 @@ void SettingsWindow::buildPreferencesContent() {
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Auto-expand for pilot actions"),
                          _(ground_ops_auto_expand_tooltip));
 
@@ -1009,14 +1173,15 @@ void SettingsWindow::buildPreferencesContent() {
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Button click volume"), click_volume_tip);
 
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
+        ImGui::SetNextItemWidth(-FLT_MIN);
         float click_percent =
             static_cast<float>(bp_ui_click_get_volume() * 100.0);
-        bool click_changed = ImGui::MouseWheelSlider(
-            "##ground_ops_click_volume", &click_percent, 0.0f, 100.0f,
+        bool click_changed = ImGui::MouseWheelSliderWithReset(
+            "##ground_ops_click_volume", &click_percent, 35.0f, 0.0f, 100.0f,
             "%.0f %%", ImGuiSliderFlags_AlwaysClamp, 5.0f);
         if (click_changed) {
           bp_ui_click_set_volume(click_percent / 100.0);
@@ -1036,24 +1201,27 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::EndTable();
       }
       ImGui::EndChild();
+      ImGui::PopStyleVar();
       ImGui::EndTabItem();
     }
-    if (ImGui::BeginTabItem(_("Settings related to the current aircraft"))) {
+    bool tab2 = ImGui::BeginTabItem(_("Settings related to the current aircraft"));
+    ImGui::AttachItemCursor(ImGuiMouseCursor_Hand);
+    Tooltip(_("Per-aircraft pushback behavior: auto-disconnect, parking brake check, doors/GPU/ASU check, and plugin exclusions."));
+    if (tab2) {
       const float tabChildHeight =
           (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
+                          ImVec2(8.0f, scaledWinPadY));
       ImGui::BeginChild("FixedHeightArea2", ImVec2(0, tabChildHeight), true);
       ImGui::SetWindowFontScale(zoom);
-      float combowithWidth = ImGui::GetContentRegionAvail().x * 0.45f;
       if (ImGui::BeginTable("##aircraft_settings", 2,
-                            ImGuiTableFlags_SizingStretchSame,
+                            ImGuiTableFlags_SizingStretchProp,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+        setupTwoColTable();
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
-        ImGui::Text(" ");
-
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Auto disconnect when done"),
                          _(disco_when_done_tooltip));
 
@@ -1079,6 +1247,7 @@ void SettingsWindow::buildPreferencesContent() {
         } */
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Ignore check parking brake is set"),
                          _(ignore_park_brake_tooltip));
 
@@ -1090,11 +1259,13 @@ void SettingsWindow::buildPreferencesContent() {
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Doors/GPU/ASU check"), _(doors_check_tooltip));
 
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
-        if (comboList(&doors_check_list, _(doors_check_tooltip))) {
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (comboList(&doors_check_list, _(doors_check_tooltip),
+                      kDoorsCheckTips)) {
           conf_set_i_per_acf((char *)"doors_check", doors_check_list.selected);
         }
 
@@ -1107,6 +1278,7 @@ void SettingsWindow::buildPreferencesContent() {
         }
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Hide the magic squares"),
                          _(hide_magic_squares_tooltip));
 
@@ -1119,14 +1291,17 @@ void SettingsWindow::buildPreferencesContent() {
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Magic squares position"),
                          _(magic_squares_height_tooltip));
 
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
-        if (ImGui::MouseWheelSlider("##magic_position", &magic_squares_height,
-                                    20, 80, "%d %%",
-                                    ImGuiSliderFlags_AlwaysClamp, 5.0f)) {
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::MouseWheelSliderWithReset("##magic_position",
+                                             &magic_squares_height, 50, 20, 80,
+                                             "%d %%",
+                                             ImGuiSliderFlags_AlwaysClamp,
+                                             5.0f)) {
           conf_set_i_per_acf((char *)"magic_squares_height",
                              magic_squares_height);
           bp_request_legacy_magic_squares_reposition();
@@ -1139,11 +1314,12 @@ void SettingsWindow::buildPreferencesContent() {
         }
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("ACF Plugin Exclusion (Experimental)"),
                          _(plugin_acf_tooltip));
 
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
+        ImGui::SetNextItemWidth(-FLT_MIN);
         if (comboList(&plg_acf_list, _(plugin_acf_tooltip))) {
           if (plg_acf_list.selected == 0) {
             conf_set_str_per_acf((char *)"plg_acf_to_exclude", NULL);
@@ -1154,32 +1330,28 @@ void SettingsWindow::buildPreferencesContent() {
           }
         }
 
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::Text(" ");
-        ImGui::TableNextRow();
-
         ImGui::EndTable();
       }
       ImGui::EndChild();
+      ImGui::PopStyleVar();
       ImGui::EndTabItem();
     }
 
-    if (ImGui::BeginTabItem(_("Miscellaneous"))) {
+    bool tab3 = ImGui::BeginTabItem(_("Miscellaneous"));
+    ImGui::AttachItemCursor(ImGuiMouseCursor_Hand);
+    Tooltip(_("Marshaller display, pushback speed, tug staging, route recall, and eye-tracker exclusion."));
+    if (tab3) {
       const float tabChildHeight =
           (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
+                          ImVec2(8.0f, scaledWinPadY));
       ImGui::BeginChild("FixedHeightArea3", ImVec2(0, tabChildHeight), true);
       ImGui::SetWindowFontScale(zoom);
-      float combowithWidth = ImGui::GetContentRegionAvail().x * 0.45f;
       if (ImGui::BeginTable("##Miscellaneous", 2,
-                            ImGuiTableFlags_SizingStretchSame,
+                            ImGuiTableFlags_SizingStretchProp,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+        setupTwoColTable();
 
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::Text(" ");
-
-        ImGui::TableNextRow();
         if (!bp_interface_mode_uses_legacy_magic_squares(
                 static_cast<bp_interface_mode_t>(pushback_interface_mode))) {
           ImGui::BeginDisabled();
@@ -1189,13 +1361,14 @@ void SettingsWindow::buildPreferencesContent() {
         }
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Hide the magic squares"),
                          _(hide_magic_squares_tooltip));
 
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
+        ImGui::SetNextItemWidth(-FLT_MIN);
         if (comboList(&hide_magic_squares_global_list,
-                      _(hide_magic_squares_tooltip))) {
+                      _(hide_magic_squares_tooltip), kHideMagicGlobalTips)) {
           (void)conf_set_i(bp_conf, "hide_magic_squares_global",
                            hide_magic_squares_global_list.selected);
         }
@@ -1207,6 +1380,7 @@ void SettingsWindow::buildPreferencesContent() {
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Display marshaller"),
                          _(display_marshaller_tooltip));
 
@@ -1218,6 +1392,7 @@ void SettingsWindow::buildPreferencesContent() {
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Legacy route recall"), _(legacy_routes_tooltip));
         ImGui::TableNextColumn();
         (void)CheckboxWithTooltip("##legacy_route_recall", &legacy_routes,
@@ -1225,6 +1400,7 @@ void SettingsWindow::buildPreferencesContent() {
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Fast Ground Handling"),
                          _(fast_ground_handling_tooltip));
         ImGui::TableNextColumn();
@@ -1234,17 +1410,36 @@ void SettingsWindow::buildPreferencesContent() {
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Pushback speed"), _(pushback_speed_tooltip));
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
+        ImGui::SetNextItemWidth(-FLT_MIN);
         const char *speed_choices[] = {_("Normal (1x)"), _("1.5x"), _("2x")};
-        (void)ImGui::MouseWheelCombo("##pushback_time_factor",
-                                     &pushback_speed_selection, speed_choices,
-                                     3);
-        Tooltip(_(pushback_speed_tooltip));
+        (void)ImGui::MouseWheelComboWithReset("##pushback_time_factor",
+                                              &pushback_speed_selection, 0,
+                                              speed_choices, 3, -1, false,
+                                              nullptr, kSpeedTips);
+        {
+          const ImVec2 rMin = ImGui::GetItemRectMin();
+          const ImVec2 rMax = ImGui::GetItemRectMax();
+          const float resetZoneW = ImGui::GetFrameHeight() * 1.25f;
+          const bool popupOpen =
+              ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+          const bool overClosedCombo =
+              !popupOpen && !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+              (rMax.x - resetZoneW > rMin.x) &&
+              ImGui::IsMouseHoveringRect(
+                  rMin, ImVec2(rMax.x - resetZoneW, rMax.y)) &&
+              ImGui::IsWindowHovered(
+                  ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+          ImGui::TimedTooltip::TextProxy(
+              ImGui::GetID("##pushback_speed_closed_tip"), overClosedCombo,
+              "%s", _(pushback_speed_tooltip));
+        }
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Always connect the tug first"),
                          _(always_connect_tug_first_tooltip));
 
@@ -1258,6 +1453,7 @@ void SettingsWindow::buildPreferencesContent() {
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Tug starts near the aircraft"),
                          _(tug_starts_next_plane_tooltip));
 
@@ -1291,11 +1487,12 @@ void SettingsWindow::buildPreferencesContent() {
         */
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         LabelWithTooltip(_("Eye Tracker Plugin Exclusion"),
                          _(eye_tracker_tooltip));
 
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
+        ImGui::SetNextItemWidth(-FLT_MIN);
         if (comboList(&plg_list, _(eye_tracker_tooltip))) {
           if (plg_list.selected == 0) {
             conf_set_str(bp_conf, "plg_to_exclude", NULL);
@@ -1308,6 +1505,7 @@ void SettingsWindow::buildPreferencesContent() {
         if (xp11_only) {
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
+          ImGui::AlignTextToFramePadding();
           LabelWithTooltip(_("Hide default X-Plane 11 tug"),
                            _(hide_xp11_tug_tooltip));
 
@@ -1320,34 +1518,33 @@ void SettingsWindow::buildPreferencesContent() {
           }
         }
 
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::Text(" ");
-        ImGui::TableNextRow();
         ImGui::EndTable();
       }
       ImGui::EndChild();
+      ImGui::PopStyleVar();
       ImGui::EndTabItem();
     }
-    if (ImGui::BeginTabItem(_("Audio settings"))) {
+    bool tab4 = ImGui::BeginTabItem(_("Audio settings"));
+    ImGui::AttachItemCursor(ImGuiMouseCursor_Hand);
+    Tooltip(_("Select dedicated OpenAL output devices for ground-crew radio and tug sound effects."));
+    if (tab4) {
       const float tabChildHeight =
           (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
+                          ImVec2(8.0f, scaledWinPadY));
       ImGui::BeginChild("FixedHeightArea4", ImVec2(0, tabChildHeight), true);
       ImGui::SetWindowFontScale(zoom);
-      float combowithWidth = ImGui::GetContentRegionAvail().x * 0.45f;
       if (ImGui::BeginTable("##audio_settings", 2,
-                            ImGuiTableFlags_SizingStretchSame,
+                            ImGuiTableFlags_SizingStretchProp,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+        setupTwoColTable();
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
-        ImGui::Text(" ");
-
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(_("Radio output device"));
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
+        ImGui::SetNextItemWidth(-FLT_MIN);
         if (comboList(&radio_device_list)) {
           if (radio_device_list.selected == 0) {
             conf_set_str(bp_conf, "radio_device", NULL);
@@ -1360,13 +1557,10 @@ void SettingsWindow::buildPreferencesContent() {
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
-        ImGui::Text(" ");
-        ImGui::TableNextRow();
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(_("Sound output device"));
         ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(combowithWidth);
+        ImGui::SetNextItemWidth(-FLT_MIN);
         if (comboList(&sound_device_list)) {
           if (sound_device_list.selected == 0) {
             conf_set_str(bp_conf, "sound_device", NULL);
@@ -1380,13 +1574,14 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::EndTable();
       }
       ImGui::EndChild();
+      ImGui::PopStyleVar();
       ImGui::EndTabItem();
     }
 
     // End the tab bar
     ImGui::EndTabBar();
   }
-  ImGui::Text(" ");
+  ImGui::Spacing();
   const bool save_blocked = !preferences_save_allowed(save_disabled);
   if (save_blocked) {
     ImGui::BeginDisabled();
@@ -1394,17 +1589,30 @@ void SettingsWindow::buildPreferencesContent() {
                         ImGui::GetStyle().Alpha *
                             BUTTON_DISABLED); // Reduce button opacity
   }
-  bool save_button = CenterButton(_("Save preferences"));
+  bool save_button = false;
+  {
+    const std::string saveText =
+        std::string(ICON_FA_SAVE " ") + _("Save preferences");
+    const float btnW = ImGui::CalcTextSize(saveText.c_str()).x +
+                       ImGui::GetStyle().FramePadding.x * 2.0f + 10.0f;
+    const float avail = ImGui::GetContentRegionAvail().x;
+    if (avail > btnW) {
+      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - btnW) * 0.5f);
+    }
+    save_button = ImGui::Markdown::Button(saveText + "###save_prefs",
+                                          ImVec2(btnW, 0),
+                                          _(save_prefs_tooltip));
+  }
   if (save_blocked) {
     ImGui::PopStyleVar();
     ImGui::EndDisabled();
   }
-  Tooltip(_(save_prefs_tooltip));
   if (save_button)
     SaveConfig();
 
-  ImGui::Text(" ");
+  ImGui::Dummy(ImVec2(0.0f, footerTextGap));
 
+  CenterText(COPYRIGHT_TITLE);
   CenterText(_(COPYRIGHT1));
   if (for_credit > 4) {
     CenterText("Thanks and Credit to slgoldberg for better pushing me :)");
@@ -1417,10 +1625,9 @@ void SettingsWindow::buildPreferencesContent() {
     }
   }
 
-  CenterText("");
   CenterText(_(TOOLTIP_HINT));
 
-  ImGui::PopStyleVar();
+  ImGui::PopStyleVar(3);
 }
 
 void SettingsWindow::SaveConfig(void) {
