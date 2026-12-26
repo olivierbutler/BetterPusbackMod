@@ -878,17 +878,7 @@ ImGuiWindowFlags_ SettingsWindow::beforeBegin() {
   const ImGui::WindowChromeHost host =
       ImgWindowChrome::MakeHost(*this, IsResizableDecoration(), true,
                                 WindowAnchor::TopLeft(), 0.0f);
-  ImgWindowChrome::ApplyWindowBgAlpha(host, chrome);
-
-  // Clear ImgWindow's in-sim self-resize grab borders (left/right/bottom = 15px,
-  // top = 5px) so Row-1 [X] Close and [Pop-Out] buttons sit 100% inside ImGui's
-  // interactive content area (matches FWLLuiGeeWindow.cpp / ImgDocWindow.h).
-  ImGuiStyle &st = ImGui::GetStyle();
-  if (GetWindowDecoration() == xplm_WindowDecorationSelfDecoratedResizable) {
-    st.WindowPadding = IsInsideSim() ? ImVec2(17.0f, 10.0f) : ImVec2(8.0f, 8.0f);
-  } else {
-    st.WindowPadding = ImVec2(8.0f, 8.0f);
-  }
+  ImgWindowChrome::PrepareFrameStyle(*this, host, chrome);
 
   return static_cast<ImGuiWindowFlags_>(ImGuiWindowFlags_NoScrollbar |
                                         ImGuiWindowFlags_NoScrollWithMouse);
