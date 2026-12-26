@@ -65,9 +65,12 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
-      - name: Cache prebuilt libacfutils (Linux + Windows)
+      - name: Mark workspace as git safe.directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Restore prebuilt libacfutils cache (Linux + Windows)
         id: cache-libacfutils
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: /tmp/libacfutils
           key: libacfutils-win-lin-bookworm-v1-${{ env.LIBACFUTILS_SHA }}
@@ -83,6 +86,7 @@ jobs:
           git submodule update --init --recursive mingw-std-threads
           ( cd mingw-std-threads && git checkout 6c2061b7da41d6aa1b2162ff4383ec3ece864bc6 )
           export minimal=0
+          export CMAKE_POLICY_VERSION_MINIMUM=3.5
           ( cd zlib && ./build_zlib_deps )
           ( cd libiconv && ./build_libiconv_deps )
           ( cd libclipboard && ./build_libclipboard_deps )
@@ -99,6 +103,13 @@ jobs:
           ( cd cglm && ./build_cglm )
           ( cd lzma/qmake && ./build-win-lin )
           ( cd qmake && ./build-win-lin -E )
+
+      - name: Save prebuilt libacfutils cache (Linux + Windows)
+        if: steps.cache-libacfutils.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/libacfutils
+          key: libacfutils-win-lin-bookworm-v1-${{ env.LIBACFUTILS_SHA }}
 
       - name: Configure & Build Windows (win_x64)
         run: |
@@ -155,9 +166,9 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
-      - name: Cache prebuilt libacfutils (macOS Universal)
+      - name: Restore prebuilt libacfutils cache (macOS Universal)
         id: cache-libacfutils
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: /tmp/libacfutils
           key: libacfutils-mac-v1-${{ env.LIBACFUTILS_SHA }}
@@ -172,6 +183,7 @@ jobs:
           git -C /tmp/libacfutils checkout "${LIBACFUTILS_SHA}"
           cd /tmp/libacfutils
           export minimal=0
+          export CMAKE_POLICY_VERSION_MINIMUM=3.5
           ( cd zlib && ./build_zlib_deps )
           ( cd libiconv && ./build_libiconv_deps )
           ( cd libclipboard && ./build_libclipboard_deps )
@@ -253,6 +265,13 @@ jobs:
           done
           ar rcs qmake/mac64/libacfutils.a /tmp/acf-obj/*.o
           rm -rf /tmp/lzma-obj /tmp/acf-obj
+
+      - name: Save prebuilt libacfutils cache (macOS Universal)
+        if: steps.cache-libacfutils.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/libacfutils
+          key: libacfutils-mac-v1-${{ env.LIBACFUTILS_SHA }}
 
       - name: Configure & Build macOS Universal (mac_x64)
         run: |
