@@ -39,6 +39,7 @@
 #include "msg.h"
 #include "ui_click_sound.h"
 #include "ui_runtime.h"
+#include "user_guide_window.h"
 #include "xplane.h"
 
 #include "xp_img_window.h"
@@ -1583,32 +1584,43 @@ void SettingsWindow::buildPreferencesContent() {
   }
   ImGui::Spacing();
   const bool save_blocked = !preferences_save_allowed(save_disabled);
+  const std::string saveText =
+      std::string(ICON_FA_SAVE " ") + _("Save preferences");
+  const std::string guideText =
+      std::string(ICON_FA_BOOK_OPEN " ") + _("User Guide");
+  const float padX = ImGui::GetStyle().FramePadding.x * 2.0f + 10.0f;
+  const float saveBtnW = ImGui::CalcTextSize(saveText.c_str()).x + padX;
+  const float guideBtnW = ImGui::CalcTextSize(guideText.c_str()).x + padX;
+  const float btnGap = 12.0f;
+  const float totalBtnW = saveBtnW + btnGap + guideBtnW;
+  const float avail = ImGui::GetContentRegionAvail().x;
+  if (avail > totalBtnW) {
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - totalBtnW) * 0.5f);
+  }
+
   if (save_blocked) {
     ImGui::BeginDisabled();
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha,
                         ImGui::GetStyle().Alpha *
                             BUTTON_DISABLED); // Reduce button opacity
   }
-  bool save_button = false;
-  {
-    const std::string saveText =
-        std::string(ICON_FA_SAVE " ") + _("Save preferences");
-    const float btnW = ImGui::CalcTextSize(saveText.c_str()).x +
-                       ImGui::GetStyle().FramePadding.x * 2.0f + 10.0f;
-    const float avail = ImGui::GetContentRegionAvail().x;
-    if (avail > btnW) {
-      ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - btnW) * 0.5f);
-    }
-    save_button = ImGui::Markdown::Button(saveText + "###save_prefs",
-                                          ImVec2(btnW, 0),
-                                          _(save_prefs_tooltip));
-  }
+  bool save_button = ImGui::Markdown::Button(saveText + "###save_prefs",
+                                             ImVec2(saveBtnW, 0),
+                                             _(save_prefs_tooltip));
   if (save_blocked) {
     ImGui::PopStyleVar();
     ImGui::EndDisabled();
   }
   if (save_button)
     SaveConfig();
+
+  ImGui::SameLine(0.0f, btnGap);
+  if (ImGui::Markdown::Button(
+          guideText + "###open_user_guide", ImVec2(guideBtnW, 0),
+          _("Open or close the searchable in-sim BetterPushback User Guide "
+            "(also available under Plugins > Better Pushback > View Documentation)."))) {
+    bp_user_guide_toggle();
+  }
 
   ImGui::Dummy(ImVec2(0.0f, footerTextGap));
 

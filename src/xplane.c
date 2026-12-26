@@ -49,6 +49,7 @@
 #include "ground_ops_ui.h"
 #include "msg.h"
 #include "tug.h"
+#include "user_guide_window.h"
 #include "xplane.h"
 #include "wed2route.h"
 
@@ -70,12 +71,12 @@ XPLMCommandRef start_pb, start_cam, conn_first, stop_pb, pause_pb;
 XPLMCommandRef call_emergency_tow;
 static XPLMCommandRef stop_cam;
 static XPLMCommandRef cab_cam, recreate_routes;
-static XPLMCommandRef abort_push, pref_cmd, reload_cmd;
+static XPLMCommandRef abort_push, pref_cmd, reload_cmd, user_guide_cmd;
 static XPLMCommandRef manual_push_start, manual_push_start_no_yoke;
 static XPLMCommandRef manual_push_left, manual_push_right, manual_push_reverse;
 static XPLMCommandRef ground_ops_show_hide, ground_ops_expand_collapse;
-static XPLMMenuID root_menu;
-static int plugins_menu_item;
+static XPLMMenuID root_menu, docs_menu;
+static int plugins_menu_item, docs_menu_item, user_guide_menu_item;
 static int start_pb_plan_menu_item, stop_pb_plan_menu_item;
 static int start_pb_menu_item, stop_pb_menu_item, conn_first_menu_item;
 static int cab_cam_menu_item, prefs_menu_item, reload_menu_item;
@@ -882,6 +883,18 @@ preference_window_handler(XPLMCommandRef cmd, XPLMCommandPhase phase, void *refc
 }
 
 static int
+user_guide_handler(XPLMCommandRef cmd, XPLMCommandPhase phase, void *refcon)
+{
+    UNUSED(cmd);
+    UNUSED(refcon);
+    if (phase != xplm_CommandEnd)
+        return (0);
+
+    bp_user_guide_toggle();
+    return (1);
+}
+
+static int
 reload_handler(XPLMCommandRef cmd, XPLMCommandPhase phase, void *refcon)
 {
     UNUSED(cmd);
@@ -1258,6 +1271,9 @@ XPluginStart(char *name, char *sig, char *desc)
     pref_cmd = XPLMCreateCommand(
         "BetterPushback/preference",
         _("Open preference window."));
+    user_guide_cmd = XPLMCreateCommand(
+        "BetterPushback/user_guide",
+        _("Open or close the in-sim User Guide"));
     reload_cmd = XPLMCreateCommand(
         "BetterPushback/reload",
         _("Reload BetterPushback"));
@@ -1339,6 +1355,7 @@ PLUGIN_API void
 XPluginStop(void)
 {
     ground_ops_ui_fini();
+    bp_user_guide_fini();
     cfg_cleanup();
     bp_conf_fini();
     acfutils_xlate_fini();
@@ -1496,6 +1513,8 @@ bp_priv_enable(void)
                                1, NULL);
     XPLMRegisterCommandHandler(pref_cmd, preference_window_handler,
                                1, NULL);
+    XPLMRegisterCommandHandler(user_guide_cmd, user_guide_handler,
+                               1, NULL);
     XPLMRegisterCommandHandler(reload_cmd, reload_handler, 1, NULL);
     XPLMRegisterCommandHandler(abort_push, abort_push_handler, 1, NULL);
     XPLMRegisterCommandHandler(ground_ops_show_hide,
@@ -1538,6 +1557,13 @@ bp_priv_enable(void)
     XPLMAppendMenuSeparator(root_menu);
     prefs_menu_item = XPLMAppendMenuItemWithCommand(root_menu,
                                                     _("Preferences..."), pref_cmd);
+    docs_menu_item = XPLMAppendMenuItem(root_menu,
+                                        _("View Documentation"), NULL, 1);
+    docs_menu = XPLMCreateMenu(_("View Documentation"), root_menu,
+                               docs_menu_item, menu_cb, NULL);
+    user_guide_menu_item = XPLMAppendMenuItemWithCommand(
+        docs_menu, _("User Guide (In-Sim)"), user_guide_cmd);
+    bp_user_guide_set_menu(docs_menu, user_guide_menu_item);
     reload_menu_item = XPLMAppendMenuItemWithCommand(root_menu,
                                                      _("Reload BetterPushback"), reload_cmd);
 
@@ -1627,6 +1653,7 @@ bp_priv_disable(void)
     XPLMUnregisterCommandHandler(manual_push_start, manual_push_start_handler, 1, NULL);
     XPLMUnregisterCommandHandler(manual_push_start_no_yoke, manual_push_start_no_yoke_handler, 1, NULL);
     XPLMUnregisterCommandHandler(pref_cmd, preference_window_handler, 1, NULL);
+    XPLMUnregisterCommandHandler(user_guide_cmd, user_guide_handler, 1, NULL);
     XPLMUnregisterCommandHandler(reload_cmd, reload_handler, 1, NULL);
 
     bp_fini();
@@ -1637,6 +1664,11 @@ bp_priv_disable(void)
     free(airportdb);
     airportdb = NULL;
 
+    bp_user_guide_set_menu(NULL, -1);
+    if (docs_menu != NULL) {
+        XPLMDestroyMenu(docs_menu);
+        docs_menu = NULL;
+    }
     XPLMDestroyMenu(root_menu);
     XPLMRemoveMenuItem(XPLMFindPluginsMenu(), plugins_menu_item);
     XPLMUnregisterFlightLoopCallback(status_check, NULL);

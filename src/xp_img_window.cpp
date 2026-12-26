@@ -262,8 +262,9 @@ float XPImgWindow::cbChangeWndMode(float, float, int, void* inRefcon) {
 ImFont* XPImgWindow::fontChinese = nullptr;
 
 bool XPImgWindowInit() {
-	if (!ImgWindow::sFontAtlas)
-		ImgWindow::sFontAtlas = std::make_shared<ImgFontAtlas>();
+	if (ImgWindow::sFontAtlas)
+		return true;
+	ImgWindow::sFontAtlas = std::make_shared<ImgFontAtlas>();
 
 #if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19200)
 	// ImGui v1.92+ rasterizes glyphs on demand, avoiding massive upfront atlas bakes
@@ -301,6 +302,16 @@ bool XPImgWindowInit() {
 	if (!ImgWindow::sFontAtlas->MergeFontAwesome(XPImgWindow::fontChinese)) {
 		logMsg(BP_ERROR_LOG "%s", WARN_NOT_LOADED_ICON_FONT);
 	}
+#endif
+
+#if defined(IMGWINDOW_ENABLE_STANDARD_FONTS)
+	// Load ImgWindow's 10-face Standard Typography Pack (Roboto 400/500/700/Italic/BoldItalic
+	// + RobotoMono + FontAwesome) to auto-wire ImGee font roles for ImgDocWindow & Markdown
+	// while keeping DejaVuSans (Font 0) and NotoSansCJK (Font 1) for localized plugin UI.
+	StandardFontPackConfig packCfg;
+	packCfg.baseSizePx = WND_FONT_SIZE;
+	packCfg.mergeFontAwesome = true;
+	ImgWindow::sFontAtlas->LoadStandardFonts(packCfg);
 #endif
 
 	return true;

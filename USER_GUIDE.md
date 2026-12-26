@@ -1,9 +1,20 @@
+<!-- doc-style-pdf: preset=manual toc=2 -->
+<!-- doc-style-ui: h1-scale=1.28 h2-scale=1.15 h3-scale=1.04 h4-scale=1.00 -->
+
 # BetterPushback User Guide
+
+<!-- NOTE: This Markdown (.md) file is the canonical source document used by BetterPushback's built-in in-sim documentation viewer and PDF generator. -->
+<!-- For standalone reading outside X-Plane, please open the formatted PDF version at BetterPushback_User_Guide.pdf instead. -->
 
 BetterPushback provides a pilot-guided pushback and towing workflow for
 X-Plane 11 and 12. The Ground Operations window follows the tug from dispatch
 through connection, pushback, disconnect, and final clearance while preserving
 BetterPushback's established route planning and steering behavior.
+
+> [!TIP]
+> You can read and search this User Guide live inside X-Plane (in 2D, Pop-Out,
+> or VR) from **Plugins > Better Pushback > View Documentation > User Guide**
+> or by clicking **User Guide** in the Preferences window.
 
 This guide describes the owner-review release candidate. Availability on a
 specific operating system or X-Plane version depends on the final release
@@ -18,8 +29,10 @@ package and its published compatibility notes.
 4. Start X-Plane and load the aircraft at a stand. Ground Operations opens
    automatically when BetterPushback connects to the simulator.
 
-Do not copy only the `.xpl` binary. Tug objects, sounds, configuration files,
-the wing walker, and supporting resources are part of the plugin.
+> [!IMPORTANT]
+> Do not copy only the `.xpl` binary. Tug objects, sounds, configuration files,
+> the wing walker, documentation, and supporting resources are all part of the
+> plugin.
 
 ## 2. Read the progress rail
 
@@ -290,6 +303,7 @@ The most useful assignable commands are:
 | `BetterPushback/start_planner` | Open the manual planner |
 | `BetterPushback/stop_planner` | Close the planner |
 | `BetterPushback/acknowledge_clear` | Acknowledge the final clear signal |
+| `BetterPushback/user_guide` | Open or close the in-sim User Guide window |
 
 Classic menu commands remain available as a recovery path. If the Ground
 Operations window cannot initialize, the operational commands still remain
