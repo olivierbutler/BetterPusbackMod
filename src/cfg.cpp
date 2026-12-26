@@ -979,7 +979,7 @@ void SettingsWindow::buildPreferencesContent() {
       "Classic translucent screen-edge action icons (legacy mode)."
   };
   static const char *const kCrewLangTips[] = {
-      "Speak your UI language at domestic airports and English at foreign airports.",
+      "Prefer your language where available locally, otherwise use English.",
       "Always speak your UI language regardless of airport country.",
       "Always speak English at every airport."
   };
@@ -989,14 +989,14 @@ void SettingsWindow::buildPreferencesContent() {
       "Extra-large Ground Operations panel for maximum readability."
   };
   static const char *const kDoorsCheckTips[] = {
-      "Warn about open doors/GPU/ASU and pause pushback until closed.",
-      "Warn about open doors/GPU/ASU without blocking pushback.",
+      "Wait for doors to close and GPU/ASU to disconnect, with a spoken warning.",
+      "Wait for doors to close and GPU/ASU to disconnect without a spoken warning.",
       "Disable door, GPU, and ASU status checks."
   };
   static const char *const kHideMagicGlobalTips[] = {
       "Use each aircraft's individual magic-squares visibility setting.",
-      "Always show the legacy magic squares.",
-      "Always hide the legacy magic squares across all aircraft."
+      "Always hide the legacy magic squares across all aircraft.",
+      "Always show the legacy magic squares."
   };
   static const char *const kSpeedTips[] = {
       "Realistic 1x pushback speed.",
