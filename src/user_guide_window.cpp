@@ -61,6 +61,31 @@ public:
         cfg.showSearchButton = true;
         cfg.enableSearchShortcut = false;
 
+        // Clear visual hierarchy: H1/H2 underlined, H3/H4 clean bold subheaders without rules.
+        if (const ImGui::MarkdownConfig *defMd = ImGui::GetDefaultMarkdownConfig()) {
+            mMdConfig = *defMd;
+        }
+        mMdConfig.headingFormats[0].separator   = true;
+        mMdConfig.headingFormats[0].scale       = 1.80f;
+        mMdConfig.headingFormats[0].spaceBefore = 2.0f;
+        mMdConfig.headingFormats[0].spaceAfter  = 4.0f;
+
+        mMdConfig.headingFormats[1].separator   = true;
+        mMdConfig.headingFormats[1].scale       = 1.36f;
+        mMdConfig.headingFormats[1].spaceBefore = 10.0f;
+        mMdConfig.headingFormats[1].spaceAfter  = 4.0f;
+
+        mMdConfig.headingFormats[2].separator   = false;
+        mMdConfig.headingFormats[2].scale       = 1.12f;
+        mMdConfig.headingFormats[2].spaceBefore = 6.0f;
+        mMdConfig.headingFormats[2].spaceAfter  = 1.0f;
+
+        mMdConfig.headingFormats[3].separator   = false;
+        mMdConfig.headingFormats[3].scale       = 1.02f;
+        mMdConfig.headingFormats[3].spaceBefore = 4.0f;
+        mMdConfig.headingFormats[3].spaceAfter  = 0.0f;
+        cfg.markdownConfig = &mMdConfig;
+
         loadPrefs();
     }
 
@@ -95,6 +120,8 @@ protected:
     }
 
 private:
+    ImGui::MarkdownConfig mMdConfig;
+
     void loadPrefs() {
         double zoom = 1.0;
         int theme = static_cast<int>(ImGui::DocumentViewerTheme_Charcoal);

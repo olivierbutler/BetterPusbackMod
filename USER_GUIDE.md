@@ -1,5 +1,5 @@
 <!-- doc-style-pdf: preset=manual toc=2 -->
-<!-- doc-style-ui: h1-scale=1.28 h2-scale=1.15 h3-scale=1.04 h4-scale=1.00 -->
+<!-- doc-style-ui: h1-scale=1.80 h2-scale=1.36 h3-scale=1.12 h4-scale=1.02 h1-space=2 h2-space=10 h3-space=6 h4-space=4 h1-space-after=4 h2-space-after=4 h3-space-after=1 h4-space-after=0 -->
 
 # BetterPushback User Guide
 
@@ -14,7 +14,6 @@ BetterPushback provides a pilot-guided pushback and towing workflow for X-Plane 
 This guide describes the owner-review release candidate. Availability on a specific operating system or X-Plane version depends on the final release package and its published compatibility notes.
 
 ## 1. Install and open
-
 1. Close X-Plane before replacing an existing plugin installation.
 2. Back up the current `BetterPushback` plugin folder and any saved route data.
 3. Copy the complete release `BetterPushback` folder into `X-Plane/Resources/plugins`.
@@ -24,7 +23,6 @@ This guide describes the owner-review release candidate. Availability on a speci
 > Do not copy only the `.xpl` binary. Tug objects, sounds, configuration files, the wing walker, documentation, and supporting resources are all part of the plugin.
 
 ## 2. Read the progress rail
-
 Ground Operations uses five stages:
 
 | Stage | Meaning |
@@ -49,7 +47,6 @@ Red is not used for normal operation. It is reserved for a future explicit fault
 Color is never the only status indicator. The stage name, status, CURRENT TASK or PILOT ACTION heading, task wording, and button label describe what is happening.
 
 ## 3. Window modes
-
 - **Compact rail:** Shows only the five stages. Click the rail to expand it. Dragging moves it without expanding. Compact mode intentionally has no tooltips.
 - **Expanded panel:** Shows airport and weather context, current status, task, speed, remaining distance, captions, and available controls.
 - **Collapsed:** Click the minus control, hold the pointer over it for about one second, or click the expanded stage rail.
@@ -73,29 +70,24 @@ The per-aircraft **Auto disconnect when done** preference controls the final pos
 ## 4. Normal pushback
 
 ### Call the tug
-
 The operation begins at an amber/orange **Tug** node and a **Call tug** PILOT ACTION. Nothing is dispatched automatically. Press **Call tug** when the aircraft and ramp are ready.
 
 After the call is accepted, the Tug node changes to bright green. Tug selection, dispatch, approach, and connection preparation proceed automatically. The panel explains any door, GPU, ASU, or parking-brake condition that prevents progress.
 
 ### Plan the push
-
 After the tug captures the nose gear, it stops before lifting. The **Comms** node turns amber/orange and the panel presents **Plan push**. Open the overhead planner, place the route manually, and accept it.
 
 The blue line is the planned nosewheel trajectory. The translucent magenta band is a wingspan-wide visual-clearance aid. It is not automatic collision detection; the pilot remains responsible for verifying the route and clearance.
 
 ### Release the parking brake
-
 When the tug is connected and the route is ready, the panel displays the next required brake action. The Comms node remains amber/orange until the required condition is satisfied. A **Change plan** control may be available while the aircraft is connected and held by the parking brake; it is an optional control, not the required action itself.
 
 ### Monitor, pause, or end
-
 During a normal push the **Push** node is bright green. **Pause push** requests a controlled deceleration and retains the accepted route and steering state. After the tug reaches a stationary pause, **Resume push** becomes a required pilot action and the Push node is amber/orange.
 
 **End operation** is different from Pause. It discards the remaining route and continues through a safe stop and disconnect sequence at the current position. The confirmation step prevents accidental activation.
 
 ### Disconnect and clear
-
 At the route end, set the parking brake when requested. The tug lowers and releases the nose gear. At **Ready to disconnect**, choose **Disconnect tug** to continue or **Reconnect** if the connection must be restored.
 
 The global **Display marshaller** preference controls whether the wing walker is used during normal operations and is enabled by default. When displayed, he appears at the established 30-yard nose clearance, faces the aircraft, and remains fixed at that original ground position even if the aircraft begins to taxi before he disappears. He presents STOP, STANDBY, and CLEAR signals. When the clear signal is visible, **Acknowledge** it in the panel. Acknowledgement does not shorten the established minimum signal-display time. After the tug departs, every stage is green and the operation is complete.
@@ -103,13 +95,11 @@ The global **Display marshaller** preference controls whether the wing walker is
 With **Auto disconnect when done** enabled, the workflow is unchanged through the request to set the parking brake. After the brake is set, BetterPushback automatically approves **Disconnect tug** and acknowledges the final pin/clear signal. No further pilot action is required, but the tug still lowers, releases, moves to the selected side, presents its signals, and observes the same 15-second minimum clear-signal display before departure.
 
 ### Fast Ground Handling
-
 The separate **Fast Ground Handling** preference removes artificial pauses, voice-message waits and timed handling animations, including lowering and disconnect after the parking-brake handoff. Tug travel and aircraft towing remain normal. Fast does not approve Disconnect or Acknowledge on the pilot's behalf; that remains the upstream interface/automatic-completion policy.
 
 On aircraft with a hydraulic parking-brake valve, BPB stops writing its own pedal request after the valve is closed and asks you to release any remaining pedal input. Lowering remains paused until the pedal readbacks are below the existing threshold and the parking brake remains secured. Aircraft with a mechanically locked/common brake keep the normal BPB hold through the immediate lowering animation because their parking-brake pressure is also reported as pedal pressure. Parking-brake loss restores BPB's hold. There is no timeout-based disconnect; use **Abort pushback** if an input never clears.
 
 ### Pushback speed
-
 The separate **Pushback speed** selection, directly below Fast Ground Handling, offers **Normal (1x)**, **1.5x** and **2x**. Normal is the default. Choose **Save preferences** to keep the value across restarts. It applies to the next operation, not an operation already underway, and works independently of Fast Ground Handling, interface choice and saved-route preferences. Known active shared-cockpit connections retain normal speed. A movement fault stops automatic driving; use Stop to end from a stationary hold, or Abort.
 
 The selection speeds up movement along an automatic route, including turns, acceleration and deceleration. X-Plane's simulation rate does not change. It also applies to automatic Emergency Tow, but not manual towing, tug approach/departure, lifting or disconnect. Parking-brake checks and the handoff are unchanged. The factor applies to driving, not waiting for clearance or the pilot. Grip and braking distance can limit the time saved. Normal (1x) uses the original driving path.
@@ -119,7 +109,6 @@ Saving/reloading preferences is blocked until the operation has fully ended, inc
 Diagnostic telemetry's existing `effective_max_*_speed_mps` values describe longitudinal cruising limits before dynamic limits, not guaranteed actual or tug speeds. Slave-side values are local and do not synchronize the master's factor. Distribution builds keep runtime telemetry disabled by default. When diagnostic recording is enabled, a changed movement profile starts a new CSV segment so its metadata stays correct across automatic/manual switches.
 
 ## 5. Saved routes
-
 The default-off **Legacy route recall** preference selects the original position/heading route cache in either interface. The empty planner recalls the nearest compatible route within 30 metres and 10 degrees automatically, without a gate-slot selection/replacement dialog. It does not replace an already prepared in-session plan. Routes are saved at pre-planned pushback start or once a late plan is accepted. Emergency Tow, slave and manual-push save exclusions remain. Calling the tug retains a completed pre-plan when this option is enabled. The original cache and the newer gate slots are separate: Legacy route recall never writes the newer slots.
 
 With Legacy route recall disabled, the upstream slot workflow below is unchanged.
@@ -136,7 +125,6 @@ If no unique published start is recognized, plan the route normally for the curr
 BetterPushback checks the active scenery order and the existence, size, and modification time of each active `apt.dat` when the plugin starts. If custom or global airport scenery has changed, its derived airport database is rebuilt automatically. Saved push-route slots are stored separately and are not removed by this rebuild. The first startup after a scenery change can therefore take longer than usual.
 
 ## 6. Emergency Tow
-
 After a completed normal operation, **Call tow back** starts a guarded one-time Emergency Tow. The tug returns, reconnects, and opens the manual planner at the aircraft's live position.
 
 Emergency Tow uses no saved routes and does not display the wing walker. Pause, Resume, and End operation remain available. After final disconnect and tug departure, BetterPushback returns to its normal cold-start state.
@@ -144,7 +132,6 @@ Emergency Tow uses no saved routes and does not display the wing walker. Pause, 
 ## 7. Commands and recovery
 
 ### Migration from Classic Mode
-
 The old Classic preset is replaced by independent preferences. An enabled old preset initializes missing settings to **Legacy magic squares**, **Auto disconnect when done** on, **Display marshaller** off and **Legacy route recall** on. Existing explicit new settings take precedence; **Fast Ground Handling** is retained separately. The old preset is then marked inactive so later preference changes are not overwritten on restart.
 
 The most useful assignable commands are:
@@ -164,7 +151,6 @@ The most useful assignable commands are:
 Classic menu commands remain available as a recovery path. If the Ground Operations window cannot initialize, the operational commands still remain available.
 
 ## 8. Offline behavior, privacy, and diagnostics
-
 The normal pushback workflow uses simulator-local aircraft, airport, and weather context and remains usable offline. Ground Operations shows the source and freshness of the displayed context.
 
 Runtime telemetry recording is disabled in normal release builds. Diagnostic builds can enable bounded per-operation CSV telemetry for troubleshooting. Such files remain local unless the user deliberately shares them.
@@ -172,7 +158,6 @@ Runtime telemetry recording is disabled in normal release builds. Diagnostic bui
 When reporting a problem, include the X-Plane version, operating system, aircraft, airport and stand, display arrangement, the exact workflow step, and the relevant `Log.txt`. Keep a backup of the previous working plugin until the new release has passed a complete local pushback.
 
 ## 9. Current release scope
-
 The current owner-review candidate includes:
 
 - compact and expanded Ground Operations presentations, including pop-out and remembered multi-monitor placement;
@@ -187,7 +172,6 @@ The current owner-review candidate includes:
 Release acceptance still depends on the owner's final review, supported-platform builds, packaging checks, and live simulator validation.
 
 ## 10. Future roadmap
-
 The following items are candidates for separate owner approval and validation, not promises for the current release:
 
 - user-selectable display language with an Automatic/X-Plane-language option, explicit overrides, English fallback, and locale-specific short rail labels;
@@ -199,7 +183,6 @@ The following items are candidates for separate owner approval and validation, n
 Operational behavior changes remain separate from renderer modernization so each change can be reviewed, measured, and rolled back independently.
 
 ## 11. Safety notice and credits
-
 BetterPushback is an entertainment add-on. It is not intended for flight training, real-world aircraft operation, or safety-critical use.
 
 Original Better Pushback by Saso Kiselkov. This maintained fork and its release materials preserve the repository's existing copyright, license, attribution, and third-party asset notices.
