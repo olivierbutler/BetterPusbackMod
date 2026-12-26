@@ -8,10 +8,14 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 env:
   BUILD_TYPE: Release
   LIBACFUTILS_REPO: https://github.com/olivierbutler/libacfutils.git
-  LIBACFUTILS_SHA: e89d7cb6a2444d9d591f0dc49f503981506480bb
+  LIBACFUTILS_SHA: e89d7cb2061b7c3ebd24ec719ed1d84c78297a01
 
 jobs:
   build-win-lin:
