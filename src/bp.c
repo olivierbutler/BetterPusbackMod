@@ -738,6 +738,7 @@ const char *bp_hint_status_str = NULL;
  * STOPPING itself (also reachable from manual and pre-motion Soft Stop). */
 static struct {
     bool_t armed, stop_requested, fault_handoff, alignment_done, reanchor;
+    bool_t terminal_crawl;
     const char *fault;
     double previous_tug_speed;
     double progress_t;
@@ -795,6 +796,7 @@ bp_motion_fault_reason(void)
 static void
 motion_fault(const char *reason)
 {
+    motion.terminal_crawl = B_FALSE;
     if (!motion.fault) {
         motion.fault = reason;
         logMsg(BP_WARN_LOG "%s", reason);
@@ -3655,6 +3657,7 @@ bp_stop(void) {
     bp.pause_hold = B_FALSE;
 
     /* prevent trying to reach segment end hdg and apply correct back */
+    motion.terminal_crawl = B_FALSE;
     bp.last_hdg = NAN;
     seg = motion_factor() > 1 ? list_head(&bp.segs) : list_tail(&bp.segs);
 /* BP_TOWBAR_BEGIN */
@@ -5118,6 +5121,21 @@ pb_step_waiting_for_doors(void) {
     bp.step_start_t = bp.cur_t;
 }
 
+static bool_t
+motion_terminal_crawl_entry(const seg_t *last, double factor)
+{
+    if (factor != 2 || bp_xp_ver < 11000 || last == NULL ||
+        last->type != SEG_TYPE_STRAIGHT || last->backward != bp.last_seg_is_back)
+        return B_FALSE;
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar())
+        return B_FALSE;
+/* BP_TOWBAR_END */
+    const double speed = last->backward ? -bp.cur_pos.spd : bp.cur_pos.spd;
+    return speed >= SPEED_COMPLETE_THRESH &&
+        speed <= factor * CRAWL_SPEED(bp_xp_ver, &bp.veh);
+}
+
 static void
 pb_step_pushing(void) {
     bool_t route_active;
@@ -5190,7 +5208,11 @@ pb_step_pushing(void) {
 
     if (!slave_mode) {
         dr_seti(&drs.override_steer, 1);
+        /* Route consumption can free the tail. Only keep the decision. */
+        const bool_t terminal_crawl = !push_manual.active && !push_manual.requested &&
+            motion_terminal_crawl_entry(list_tail(&bp.segs), motion_factor());
         if (!bp_run_push(B_FALSE) && !motion.fault) {
+            motion.terminal_crawl = terminal_crawl;
             bp.step++;
             bp.step_start_t = bp.cur_t;
             op_complete = B_TRUE;
@@ -5212,6 +5234,11 @@ stopping_alignment(const vehicle_pos_t *pose, double steer, double factor)
     double speed = bp.last_seg_is_back ? -MIN_SPEED_XP10 : MIN_SPEED_XP10;
     if (factor > 1) {
         speed *= factor;
+        /* Do not accelerate back to 1.2 m/s just to center the steering. */
+        if (factor == 2 && motion.terminal_crawl && isnan(bp.last_hdg) && steer == 0) {
+            const double alignment_speed_mps = 0.25;
+            speed = copysign(alignment_speed_mps, speed);
+        }
         motion_progress(pose, speed);
         if (motion.fault) {
             push_at_speed(0, bp.veh.max_accel, B_FALSE, B_TRUE);
@@ -5312,6 +5339,7 @@ pb_step_stopping(void) {
     } else {
         if (factor > 1) {
             motion.alignment_done = B_TRUE;
+            motion.terminal_crawl = B_FALSE;
             motion.armed = B_FALSE;
             motion.previous_tug_speed = NAN;
             bp.motion_integral = 0;

@@ -287,6 +287,7 @@ static void parity_tests(void)
 #include "motion_lifecycle_test.h"
 #if !FROZEN && STEERING_FIXED
 #include "steering_regression.h"
+#include "terminal_crawl_test.h"
 #endif
 #if !FROZEN
 static void check_emitted_limits(double expected_fwd, double expected_rev)
@@ -340,6 +341,7 @@ int main(int argc, char **argv)
 #if !FROZEN
 #if STEERING_FIXED
     steering_regression_tests();
+    terminal_crawl_tests();
 #endif
     assert(route_envelope_cases() == 0);
     lifecycle_tests();

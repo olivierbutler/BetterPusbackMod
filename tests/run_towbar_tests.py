@@ -69,9 +69,11 @@ with tempfile.TemporaryDirectory(prefix="bpb-towbar-") as temp:
     driving = (repo / "src/driving.c").read_text()
     (tmp / "towbar_speed_integration.inc").write_text(
         fixture.struct(controller, "motion") + "\n" +
+        fixture.constants(controller, "SPEED_COMPLETE_THRESH") + "\n" +
         fixture.definitions(driving, ("ang_vel_speed_limit",)) + "\n" +
         fixture.definitions(controller, ("motion_disarm_watch", "motion_reset",
-            "motion_discontinuity", "is_towbar", "towbar_limit_speed")))
+            "motion_discontinuity", "is_towbar", "towbar_limit_speed",
+            "motion_terminal_crawl_entry")))
     force_owner = fixture.function(controller, "push_at_speed")
     assert force_owner.index("targ_speed = towbar_limit_speed") < force_owner.index("if (!push_at_speed_fast")
     assert "push_at_speed(speed, bp.veh.max_accel" in fixture.function(controller, "stopping_alignment")

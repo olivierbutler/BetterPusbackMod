@@ -1,7 +1,7 @@
 /* SDK boundaries for the real bp_run dispatcher. A transition into an
  * unmodelled handling step must fail; it is never a successful fast finish. */
 enum { RWY_FRICTION_GOOD, RWY_FRICTION_MED, RWY_FRICTION_POOR };
-enum { MSG_RDY2CONN_NOPARK, MSG_RDY2CONN, MSG_OP_COMPLETE };
+enum { MSG_RDY2CONN_NOPARK, MSG_RDY2CONN, MSG_OP_COMPLETE, MSG_DISCO };
 static bool_t plan_complete;
 static struct { bool_t custody; } nw_status;
 static double anim_speed, anim_heading, draw_heading;
@@ -15,7 +15,10 @@ static void tug_anim(tug_t *t, double dt, double now)
     anim_speed = t->pos.spd; anim_heading = t->pos.hdg; animations++;
 }
 static void msg_play(int id)
-{ assert(id == MSG_OP_COMPLETE); complete_messages++; }
+{
+    assert(id == MSG_OP_COMPLETE || id == MSG_DISCO);
+    if (id == MSG_OP_COMPLETE) complete_messages++;
+}
 #define nw_fault(reason) ((void)0)
 #define nw_publish() ((void)0)
 #define nw_observe_step() ((void)0)
@@ -56,7 +59,14 @@ static void msg_play(int id)
 #define pb_step_grab() abort()
 #define pb_step_lift() abort()
 #define pb_step_connected() abort()
+#if !FROZEN && STEERING_FIXED
+#define bp_fast_ground_handling() (fast_handling)
+#define fast_pbrake_is_set() pbrake_is_set()
+#define fast_pedal_release_observable() B_TRUE
+#define msg_dur(id) (0)
+#else
 #define pb_step_stopped() abort()
+#endif
 #define pb_step_lowering() abort()
 #define pb_step_ungrabbing() abort()
 #define pb_step_waiting4ok2disco() abort()
