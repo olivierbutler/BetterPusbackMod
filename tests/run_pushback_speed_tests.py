@@ -7,9 +7,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 from towbar_source import without_towbar
-from airport_cache_source import without_airport_cache
 from route_feasibility_source import without_route_feasibility
 from manual_towbar_source import without_manual_towbar
+from trace_source import without_trace
 
 repo = Path(__file__).resolve().parents[1]
 lib = repo.parent / "libacfutils"
@@ -52,8 +52,9 @@ def steering_reference_driving(src):
 
 def source(file, ref=None):
     if ref is None:
-        return without_towbar(without_route_feasibility(file,
-            without_manual_towbar(file, (repo / "src" / file).read_text())))
+        projected = without_route_feasibility(file,
+            without_manual_towbar(file, (repo / "src" / file).read_text()))
+        return without_trace(without_towbar(projected))
     return subprocess.check_output(["git", "show", f"{ref}:src/{file}"],
                                    cwd=repo, text=True)
 

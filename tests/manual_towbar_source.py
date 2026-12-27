@@ -1,6 +1,7 @@
 """Exact reversal of the manual-only patch for older frozen source oracles."""
 import json
 from pathlib import Path
+from standstill_source import without_standstill
 from towbar_approach_source import without_long_approach
 from trace_source import without_gear_trace
 
@@ -11,6 +12,7 @@ def without_manual_towbar(path, source):
     source = without_gear_trace(path, source)
     source = without_long_approach(path, source)
     key = "src/" + Path(path).name
+    source = without_standstill(path, source)
     for before, after in reversed(DELTA.get(key, [])):
         assert source.count(after) == 1, (key, after[:120])
         source = source.replace(after, before, 1)
