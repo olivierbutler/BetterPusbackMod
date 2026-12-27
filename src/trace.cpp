@@ -175,7 +175,7 @@ FILE *open_file(const Snapshot &s)
         if (fp != nullptr || errno != EEXIST) break;
     }
     if (fp == nullptr) return nullptr;
-    std::fprintf(fp, "# bpb_trace_schema,1\n# plugin_version,"); text(fp, s.version);
+    std::fprintf(fp, "# bpb_trace_schema,2\n# plugin_version,"); text(fp, s.version);
     std::fprintf(fp, "\n# trace_source_id,%s", BP_TRACE_BUILD_ID);
     std::fprintf(fp, "\n# tug_name,"); text(fp, s.tug);
     std::fprintf(fp, "\n# cadence,one row per processed BPB flightloop\n"
@@ -187,7 +187,18 @@ FILE *open_file(const Snapshot &s)
 #undef HEADER
     for (unsigned i = 0; i < 4; ++i) std::fprintf(fp, ",q_before_%u", i);
     for (unsigned i = 0; i < 4; ++i) std::fprintf(fp, ",q_written_%u", i);
-    std::fprintf(fp, ",step_name,segment_type,motion_fault_reason\n");
+    std::fprintf(fp, ",step_name,segment_type,motion_fault_reason,nose_gear_index");
+    for (unsigned i = 0; i < BP_TRACE_GEAR_SLOTS; ++i)
+        std::fprintf(fp, ",gear_on_ground_%u", i);
+    std::fprintf(fp, ",nose_gear_leg_m,nose_gear_deflection_m,nose_gear_vertical_force_n"
+        ",own_pitch_moment_nm,tug_weight_force_n");
+    static const char *const names[] = {"guard", "towbar", "force"};
+    static_assert(sizeof(names) / sizeof(*names) == BP_TRACE_GEAR_SOURCES,
+        "Gear contact columns must match the source enum");
+    for (const char *name : names)
+        std::fprintf(fp, ",%s_contact_reads,%s_contact_missing,%s_contact",
+            name, name, name);
+    std::fputc('\n', fp);
     return fp;
 }
 
@@ -271,6 +282,18 @@ void run()
         std::fputc(',', fp); text(fp, s.step);
         std::fputc(',', fp); text(fp, s.segment);
         std::fputc(',', fp); text(fp, s.fault);
+        number(fp, s.observation.nose_gear_index);
+        for (double contact : s.observation.gear_on_ground) number(fp, contact);
+        number(fp, s.observation.nose_gear_leg_m);
+        number(fp, s.observation.nose_gear_deflection_m);
+        number(fp, s.observation.nose_gear_vertical_force_n);
+        number(fp, s.observation.own_pitch_moment);
+        number(fp, s.observation.tug_weight_force_n);
+        for (const auto &read : s.observation.gear_read) {
+            number(fp, read.reads);
+            number(fp, read.missing);
+            number(fp, read.contact);
+        }
         std::fputc('\n', fp);
         long next = std::ftell(fp);
         if (std::ferror(fp) || next < 0) { status(current_arm, BP_TRACE_IO_ERROR); close_file(); continue; }
@@ -347,6 +370,25 @@ void bp_trace_begin(void)
     observation.heading_write_delta = observation.own_axial_force = observation.own_yaw_moment = 0;
     for (double &v : observation.q_before) v = NAN;
     for (double &v : observation.q_written) v = NAN;
+    observation.nose_gear_index = observation.nose_gear_leg_m = NAN;
+    observation.nose_gear_deflection_m = observation.nose_gear_vertical_force_n = NAN;
+    observation.own_pitch_moment = observation.tug_weight_force_n = NAN;
+    for (double &v : observation.gear_on_ground) v = NAN;
+    for (auto &read : observation.gear_read) read.contact = NAN;
+}
+
+void bp_trace_gear_contact(bp_trace_gear_source_t source, int count, const int *value)
+{
+    if (!frame_open || static_cast<unsigned>(source) >= BP_TRACE_GEAR_SOURCES) return;
+    auto &read = observation.gear_read[source];
+    ++read.reads;
+    if (count != 1 || value == nullptr) {
+        ++read.missing;
+        return;
+    }
+    // Keep the first loss even if a later read in this frame sees contact again.
+    if (!std::isfinite(read.contact) || read.contact == 1)
+        read.contact = *value;
 }
 bp_trace_observation_t *bp_trace_observation(void) { return &observation; }
 void bp_trace_route(double mis, double rhdg, int oc, double steer, double speed,

@@ -1466,6 +1466,37 @@ telemetry_stop(void)
 }
 
 /* BP_TRACE_BEGIN */
+static int
+trace_read_gear_contact(bp_trace_gear_source_t source, int *contact)
+{
+    int count = dr_getvi(&drs.gear_on_ground, contact, bp.acf.nw_i, 1);
+    bp_trace_gear_contact(source, count, contact);
+    return count;
+}
+
+static void
+trace_gear_snapshot(bp_trace_observation_t *o)
+{
+    int contacts[BP_TRACE_GEAR_SLOTS];
+    int n = dr_getvi(&drs.gear_on_ground, contacts, 0, BP_TRACE_GEAR_SLOTS);
+    for (int i = 0; i < n && i < BP_TRACE_GEAR_SLOTS; ++i)
+        o->gear_on_ground[i] = contacts[i];
+    const int nw = bp.acf.nw_i;
+    if (nw < 0 || nw >= BP_TRACE_GEAR_SLOTS)
+        return;
+    o->nose_gear_index = nw;
+    float value;
+    if (dr_getvf32(&drs.leg_len, &value, nw, 1) == 1)
+        o->nose_gear_leg_m = value;
+    static dr_t deflection, load;
+    if (dr_find(&deflection, "sim/flightmodel2/gear/tire_vertical_deflection_mtr") &&
+        dr_getvf32(&deflection, &value, nw, 1) == 1)
+        o->nose_gear_deflection_m = value;
+    if (dr_find(&load, "sim/flightmodel2/gear/tire_vertical_force_n_mtr") &&
+        dr_getvf32(&load, &value, nw, 1) == 1)
+        o->nose_gear_vertical_force_n = value;
+}
+
 static void
 trace_begin_frame(void)
 {
@@ -1473,6 +1504,7 @@ trace_begin_frame(void)
     if (!bp_trace_enabled())
         return;
     bp_trace_observation_t *o = bp_trace_observation();
+    trace_gear_snapshot(o);
     static dr_t p, q, r;
     static bool_t found;
     if (!found)
@@ -2574,7 +2606,7 @@ push_at_speed_fast(double raw_target, double target, double max_accel,
         bp.motion_brake_force, &cmd))
         goto invalid;
 
-    if (dr_getvi(&drs.gear_on_ground, &contact, bp.acf.nw_i, 1) != 1)
+    if (trace_read_gear_contact(BP_TRACE_GEAR_FORCE, &contact) != 1)
         goto invalid;
     if (contact != 1) {
         double tug_weight = MASS2GFORCE(bp_ls.tug->info->mass);
@@ -2607,6 +2639,11 @@ push_at_speed_fast(double raw_target, double target, double max_accel,
     dr_setf(&drs.rot_force_M, pitch);
 /* BP_TRACE_BEGIN */
     bp_trace_force(-fz, -fx * bp.acf.nw_z);
+    if (bp_trace_enabled()) {
+        bp_trace_observation_t *o = bp_trace_observation();
+        o->own_pitch_moment = fz * bp.acf.nw_len + weight * bp.acf.nw_z;
+        o->tug_weight_force_n = weight;
+    }
 /* BP_TRACE_END */
     bp.tug_weight_force = weight;
     bp.last_force = *applied = cmd.force;
@@ -2641,7 +2678,7 @@ push_at_speed(double targ_speed, double max_accel, bool_t allow_snd_ctl,
             bp.d_t > 0.1 || !isfinite(bp.d_pos.spd) ||
             !isfinite(bp.d_pos.hdg) || !isfinite(bp.d_pos.pos.x) ||
             !isfinite(bp.d_pos.pos.y) ||
-            dr_getvi(&drs.gear_on_ground, &contact, bp.acf.nw_i, 1) != 1 ||
+            trace_read_gear_contact(BP_TRACE_GEAR_TOWBAR, &contact) != 1 ||
             contact != 1) {
             bp.last_force = bp.motion_integral = 0;
             bp.tug_weight_force = 0;
@@ -2824,8 +2861,7 @@ push_at_speed(double targ_speed, double max_accel, bool_t allow_snd_ctl,
     nose_down_moment = dr_getf(&drs.rot_force_M) + Fz * bp.acf.nw_len;
     if (bp_xp_ver >= 11000) {
         int on_gnd;
-        VERIFY3S(dr_getvi(&drs.gear_on_ground, &on_gnd, bp.acf.nw_i,
-                          1), ==, 1);
+        VERIFY3S(trace_read_gear_contact(BP_TRACE_GEAR_FORCE, &on_gnd), ==, 1);
         if (on_gnd != 1) {
             bp.tug_weight_force +=
                     MASS2GFORCE(bp_ls.tug->info->mass) * bp.d_t;
@@ -2845,6 +2881,13 @@ push_at_speed(double targ_speed, double max_accel, bool_t allow_snd_ctl,
         }
     }
     dr_setf(&drs.rot_force_M, nose_down_moment);
+/* BP_TRACE_BEGIN */
+    if (bp_trace_enabled()) {
+        bp_trace_observation_t *o = bp_trace_observation();
+        o->own_pitch_moment = Fz * bp.acf.nw_len + bp.tug_weight_force * bp.acf.nw_z;
+        o->tug_weight_force_n = bp.tug_weight_force;
+    }
+/* BP_TRACE_END */
 
     /* Don't overstep the force limits for this aircraft */
     force = MIN(force_lim, force);
@@ -5088,7 +5131,7 @@ pb_step_pushing(void) {
             push_at_speed(0, bp.veh.max_accel, B_TRUE, B_TRUE);
             return;
         }
-        if (dr_getvi(&drs.gear_on_ground, &contact, bp.acf.nw_i, 1) != 1 ||
+        if (trace_read_gear_contact(BP_TRACE_GEAR_GUARD, &contact) != 1 ||
             contact != 1) {
             push_at_speed(0, bp.veh.max_accel, B_TRUE, B_TRUE);
             return;
