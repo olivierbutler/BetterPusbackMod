@@ -1619,7 +1619,9 @@ void SettingsWindow::buildPreferencesContent() {
           guideText + "###open_user_guide", ImVec2(guideBtnW, 0),
           _("Open or close the searchable in-sim BetterPushback User Guide "
             "(also available under Plugins > Better Pushback > View Documentation)."))) {
-    bp_user_guide_toggle();
+    // Defer out of DrawWindowCB onto the next flight loop so constructing ImgDocWindow
+    // never disturbs SettingsWindow's active ImGuiContext.
+    DeferCommand(user_guide_cmd);
   }
 
   ImGui::Dummy(ImVec2(0.0f, footerTextGap));

@@ -68,10 +68,10 @@ enum
 static bool_t inited = B_FALSE;
 
 XPLMCommandRef start_pb, start_cam, conn_first, stop_pb, pause_pb;
-XPLMCommandRef call_emergency_tow;
+XPLMCommandRef call_emergency_tow, user_guide_cmd;
 static XPLMCommandRef stop_cam;
 static XPLMCommandRef cab_cam, recreate_routes;
-static XPLMCommandRef abort_push, pref_cmd, reload_cmd, user_guide_cmd;
+static XPLMCommandRef abort_push, pref_cmd, reload_cmd;
 static XPLMCommandRef manual_push_start, manual_push_start_no_yoke;
 static XPLMCommandRef manual_push_left, manual_push_right, manual_push_reverse;
 static XPLMCommandRef ground_ops_show_hide, ground_ops_expand_collapse;
