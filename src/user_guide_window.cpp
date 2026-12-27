@@ -86,21 +86,31 @@ public:
         mMdConfig.headingFormats[3].spaceAfter  = 0.0f;
         cfg.markdownConfig = &mMdConfig;
 
-        loadPrefs();
+        // Default appearance (overridden if saved state exists in BetterPushback.cfg).
+        SetTransparentHud(true);
+        SetWindowOpacity(0.92f);
+        SetTheme(static_cast<int>(ImGui::DocumentViewerTheme_Charcoal));
+
+        if (bp_conf != nullptr) {
+            const char *saved = nullptr;
+            if (conf_get_str(bp_conf, "doc_viewer_state", &saved) &&
+                saved != nullptr && saved[0] != '\0') {
+                ImportStateString(saved);
+            }
+        }
+
+        // Persist geometry, zoom, theme, glass, opacity, cursors, and dock state
+        // automatically whenever the user adjusts the window.
+        SetOnUserStateChangedCallback([this]() { SavePrefs(); });
     }
 
     void SavePrefs() const {
         if (bp_conf == nullptr)
             return;
-        conf_set_d(bp_conf, "doc_viewer_zoom",
-                   static_cast<double>(GetZoom()));
-        conf_set_i(bp_conf, "doc_viewer_theme", GetTheme());
-        conf_set_b(bp_conf, "doc_viewer_glass",
-                   GetTransparentHud() ? B_TRUE : B_FALSE);
-        conf_set_d(bp_conf, "doc_viewer_opacity",
-                   static_cast<double>(GetWindowOpacity()));
-        conf_set_b(bp_conf, "doc_viewer_cursors",
-                   GetViewerState().dynamic_cursors_enabled ? B_TRUE : B_FALSE);
+        const std::string state = ExportStateString();
+        if (state.empty())
+            return;
+        conf_set_str(bp_conf, "doc_viewer_state", state.c_str());
         (void)bp_conf_save();
     }
 
@@ -110,41 +120,8 @@ protected:
         SavePrefs();
     }
 
-    void onDocumentZoomChanged(float /*oldZoom*/, float /*newZoom*/) override {
-        SavePrefs();
-    }
-
-    void onDocumentThemeChanged(int /*themeIndex*/, bool /*transparentHud*/,
-                                float /*opacity*/) override {
-        SavePrefs();
-    }
-
 private:
     ImGui::MarkdownConfig mMdConfig;
-
-    void loadPrefs() {
-        double zoom = 1.0;
-        int theme = static_cast<int>(ImGui::DocumentViewerTheme_Charcoal);
-        bool_t glass = B_TRUE;
-        double opacity = 0.92;
-        bool_t cursors = B_TRUE;
-
-        if (bp_conf != nullptr) {
-            (void)conf_get_d(bp_conf, "doc_viewer_zoom", &zoom);
-            (void)conf_get_i(bp_conf, "doc_viewer_theme", &theme);
-            (void)conf_get_b(bp_conf, "doc_viewer_glass", &glass);
-            (void)conf_get_d(bp_conf, "doc_viewer_opacity", &opacity);
-            (void)conf_get_b(bp_conf, "doc_viewer_cursors", &cursors);
-        }
-
-        SetTransparentHud(glass != B_FALSE);
-        SetWindowOpacity(
-            static_cast<float>(std::clamp(opacity, 0.15, 1.0)));
-        SetTheme(theme);
-        SetZoom(static_cast<float>(std::clamp(zoom, 0.50, 2.50)), true);
-        GetViewerState().dynamic_cursors_enabled = (cursors != B_FALSE);
-        SetImgCursorHandling(cursors != B_FALSE);
-    }
 };
 
 static BpUserGuideWindow *g_user_guide_win = nullptr;
