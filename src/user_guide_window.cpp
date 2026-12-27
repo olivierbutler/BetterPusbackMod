@@ -131,9 +131,7 @@ static bool ensure_user_guide_window() {
         return true;
     if (!bp_ui_runtime_init())
         return false;
-    ImGuiContext *prevCtx = ImGui::GetCurrentContext();
     g_user_guide_win = new BpUserGuideWindow();
-    ImGui::SetCurrentContext(prevCtx);
     return true;
 }
 
