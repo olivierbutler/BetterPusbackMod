@@ -2,6 +2,7 @@
 import json
 import re
 from pathlib import Path
+from terminal_crawl_source import without_terminal_crawl
 
 
 def without_gear_trace(path, source):
@@ -13,7 +14,10 @@ def without_gear_trace(path, source):
     return source
 
 
-def without_trace(source):
+def without_trace(source, *, keep_crawl=False):
+    # Older controller comparisons predate both the trace and the 2x fix.
+    if not keep_crawl and "motion.terminal_crawl" in source:
+        source = without_terminal_crawl("bp.c", source)
     if "trace_read_gear_contact(" in source:
         source = without_gear_trace("bp.c", source)
     return re.sub(r"/\* BP_TRACE_BEGIN \*/\n.*?/\* BP_TRACE_END \*/\n", "", source,

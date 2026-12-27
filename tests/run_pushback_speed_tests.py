@@ -132,8 +132,10 @@ def protection():
 
 
 def prepare(temp):
-    bp, bh, tug, th, drv = (source(n) for n in
-        ("bp.c", "bp.h", "tug.c", "tug.h", "driving.c"))
+    # Exercise the live automatic controller, not the frozen comparison.
+    bp = without_towbar(without_trace((repo / "src/bp.c").read_text(), keep_crawl=True))
+    bh = without_towbar((repo / "src/bp.h").read_text())
+    tug, th, drv = (source(n) for n in ("tug.c", "tug.h", "driving.c"))
     for header in ("driving.h", "pushback_speed.h", "telemetry.h"):
         (temp / header).write_text(source(header))
     (temp / "telemetry.c").write_text(source("telemetry.c"))
@@ -181,7 +183,8 @@ def prepare(temp):
         bp_gather draw_tugs pb_step_pushing pb_step_stopping bp_request_pause
         bp_request_resume recon_handler corr_acf_pos nearing_end telemetry_begin_frame
         telemetry_start telemetry_start_impl telemetry_sanitize_name telemetry_refresh_speed_limits""".split()
-    roots += ["stopping_alignment"]
+    roots += ["stopping_alignment", "fast_brake_handoff_active", "fast_brake_handoff_ready",
+              "pb_step_stopped"]
     roots += [n for n in re.findall(pattern, bp, re.M) if n.startswith(
         ("motion_", "bp_motion_", "turn_nosewheel_fast", "push_at_speed_fast"))]
     tug_names = "tug_run tug_set_pos tug_set_steering tug_lift_wall_off tug_is_stopped".split()
