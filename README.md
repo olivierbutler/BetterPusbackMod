@@ -132,9 +132,12 @@ preference completes the post-push actions automatically in either mode.
 
 **Legacy route recall** is a separate, default-off preference for both
 interfaces. It recalls and saves routes using the original position/heading
-cache without the newer gate-slot dialogs. Existing in-session plans are
-retained when calling the tug. Emergency Tow remains session-only, and the
-newer gate-route slots are not changed by this option.
+cache without the newer gate-slot dialogs. Recall and replacement require a
+start within 1 m and 1 degree of the saved position and heading, inclusive.
+Saving a new route at the same start still replaces the previous route.
+Existing in-session plans are retained when calling the tug. Emergency Tow
+remains session-only, and the newer gate-route slots are not changed by this
+option.
 
 **Fast Ground Handling** independently skips artificial waits and timed handling
 animations, not tug travel, towing or required pilot acknowledgements. On

@@ -144,27 +144,107 @@ static void routes_free(avl_tree_t *table) {
 
 #include "legacy_route_cache.inc"
 
-static void cache_route(double x, double heading, int id) {
-    seg_t seg = {.start = {x, 0, 0}, .heading = heading, .id = id};
+static void cache_route_xy(double x, double y, double heading, int id) {
+    seg_t seg = {.start = {x, y, 0}, .heading = heading, .id = id};
     list_t list = {.head = &seg};
     route_alloc(&disk_cache, &list);
 }
 
-int main(void) {
+static void cache_route(double x, double heading, int id) {
+    cache_route_xy(x, 0, heading, id);
+}
+
+static unsigned cache_count(void) {
+    unsigned count = 0;
+    for (route_t *r = disk_cache.head; r != NULL; r = r->next)
+        ++count;
+    return count;
+}
+
+static void test_boundaries(void) {
     route_t anchor = {.pos_ecef = {0, 0, 0}, .hdg = 0};
-    route_t candidate = {.pos_ecef = {30, 0, 0}, .hdg = 350};
+    route_t candidate = {.pos_ecef = {1, 0, 0}, .hdg = 359};
     assert(legacy_route_matches(&candidate, &anchor));
-    candidate.pos_ecef.x = 30.001;
+    assert(legacy_route_matches(&anchor, &candidate));
+    candidate.pos_ecef.x = nextafter(1, INFINITY);
     assert(!legacy_route_matches(&candidate, &anchor));
     candidate.pos_ecef.x = 1;
-    candidate.hdg = 349.999;
+    candidate.hdg = 358.999;
+    assert(!legacy_route_matches(&candidate, &anchor));
+    candidate.hdg = 1;
+    assert(legacy_route_matches(&candidate, &anchor));
+    candidate.hdg = nextafter(1, INFINITY);
+    assert(!legacy_route_matches(&candidate, &anchor));
+    candidate.hdg = 0;
+    candidate.pos_ecef = (vect3_t){0, 0, 1};
+    assert(legacy_route_matches(&candidate, &anchor));
+    candidate.pos_ecef.z = nextafter(1, INFINITY);
     assert(!legacy_route_matches(&candidate, &anchor));
 
+    const double invalid[] = {NAN, INFINITY, -INFINITY};
+    for (unsigned i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        candidate = anchor;
+        candidate.hdg = invalid[i];
+        assert(!legacy_route_matches(&candidate, &anchor));
+        assert(!legacy_route_matches(&anchor, &candidate));
+        for (unsigned axis = 0; axis < 3; ++axis) {
+            candidate = anchor;
+            if (axis == 0) candidate.pos_ecef.x = invalid[i];
+            if (axis == 1) candidate.pos_ecef.y = invalid[i];
+            if (axis == 2) candidate.pos_ecef.z = invalid[i];
+            assert(!legacy_route_matches(&candidate, &anchor));
+            assert(!legacy_route_matches(&anchor, &candidate));
+        }
+    }
+}
+
+static void test_load_save_matrix(void) {
+    const struct { double x, y; int matches; } positions[] = {
+        {0, 0, 1}, {0.999, 0, 1}, {1, 0, 1}, {-1, 0, 1},
+        {0, 1, 1}, {1.000001, 0, 0}, {0, -1.000001, 0},
+        {0.8, 0.8, 0}, {28.252, 0, 0}, {NAN, 0, 0}, {INFINITY, 0, 0}
+    };
+    const struct { double value; int matches; } headings[] = {
+        {0, 1}, {0.999, 1}, {1, 1}, {359, 1},
+        {1.000001, 0}, {358.999, 0}, {180, 0}, {NAN, 0}, {INFINITY, 0}
+    };
+    for (unsigned p = 0; p < sizeof(positions) / sizeof(*positions); ++p) {
+        for (unsigned h = 0; h < sizeof(headings) / sizeof(*headings); ++h) {
+            int matches = positions[p].matches && headings[h].matches;
+            list_t loaded = {0};
+            writes = 0;
+            cache_route_xy(positions[p].x, positions[p].y, headings[h].value, 1);
+            route_load_legacy((geo_pos2_t){0, 0}, 0, &loaded);
+            assert((loaded.head != NULL) == matches && writes == 0);
+            if (matches) {
+                assert(loaded.head->id == 1 && loaded.head->local);
+                /* Recall copies the route; it must not shift its anchor. */
+                assert(loaded.head->start.x == positions[p].x);
+                assert(loaded.head->start.y == positions[p].y);
+                assert(loaded.head->heading == headings[h].value);
+            }
+            list_free(&loaded);
+
+            seg_t seg = {.start = {0, 0, 0}, .heading = 0, .id = 2};
+            list_t saved = {.head = &seg};
+            route_save_legacy(&saved);
+            assert(writes == 1 && cache_count() == (matches ? 1u : 2u));
+            route_load_legacy((geo_pos2_t){0, 0}, 0, &loaded);
+            assert(loaded.head != NULL && loaded.head->id == 2);
+            list_free(&loaded);
+            table_free(&disk_cache);
+        }
+    }
+}
+
+static void test_nearest_and_replacement(void) {
     list_t loaded = {0};
+    writes = 0;
     route_load_legacy((geo_pos2_t){0, 0}, 90.04, &loaded);
     assert(loaded.head == NULL && writes == 0);
     cache_route(3, 90.0, 2);
-    cache_route(1, 90.0, 1);
+    cache_route(0.8, 90.0, 6);
+    cache_route(0.4, 90.0, 1);
     cache_route(0.1, 110, 3);
     route_load_legacy((geo_pos2_t){0, 0}, 90.04, &loaded);
     assert(loaded.head != NULL && loaded.head->id == 1 && loaded.head->local);
@@ -178,12 +258,11 @@ int main(void) {
     list_t saved = {.head = &saved_seg};
     route_save_legacy(&saved);
     assert(writes == 1);
-    unsigned count = 0;
     for (route_t *r = disk_cache.head; r != NULL; r = r->next) {
-        assert(r->segs.head->id == 3 || r->segs.head->id == 4 || r->segs.head->id == 5);
-        ++count;
+        assert(r->segs.head->id == 2 || r->segs.head->id == 3 ||
+            r->segs.head->id == 4 || r->segs.head->id == 5);
     }
-    assert(count == 3);
+    assert(cache_count() == 4);
     route_load_legacy((geo_pos2_t){1, 0}, 90, &loaded);
     assert(loaded.head != NULL && loaded.head->id == 5);
     list_free(&loaded);
@@ -195,10 +274,56 @@ int main(void) {
     route_save_legacy(&saved);
     route_load_legacy((geo_pos2_t){1, 0}, 90, &loaded);
     assert(loaded.head->id == 5 && loaded.head->local);
+    assert(loaded.head->start.x == 0 && loaded.head->heading == 90.04);
     assert(loaded.head->next->id == 7 && loaded.head->next->local);
+    assert(loaded.head->next->start.x == 50 && loaded.head->next->heading == 90);
     assert(loaded.head->next->next == NULL);
     list_free(&loaded);
     table_free(&disk_cache);
-    puts("Legacy route tolerance, recall and replacement tests passed.");
+}
+
+static void test_neighboring_stands(void) {
+    /* BGGH 4A-cache / 4B-aircraft displacement in a local metre frame.
+     * This harness does not test geodesy or disk serialization. */
+    const geo_pos2_t stand_b = {16.357, 23.036};
+    assert(fabs(hypot(stand_b.lat, stand_b.lon) - 28.252) < 0.001);
+    cache_route(0, 110.8, 1);
+    list_t loaded = {0};
+    route_load_legacy(stand_b, 110.796066, &loaded);
+    assert(loaded.head == NULL);
+
+    seg_t seg = {.start = {stand_b.lat, stand_b.lon, 0},
+        .heading = 110.796066, .id = 2};
+    list_t saved = {.head = &seg};
+    route_save_legacy(&saved);
+    assert(cache_count() == 2);
+    route_load_legacy(stand_b, 110.796066, &loaded);
+    assert(loaded.head != NULL && loaded.head->id == 2);
+    list_free(&loaded);
+    route_load_legacy((geo_pos2_t){0, 0}, 110.8, &loaded);
+    assert(loaded.head != NULL && loaded.head->id == 1);
+    list_free(&loaded);
+
+    /* Updating 4A must retain the saved 4B route, too. */
+    seg.start = (vect3_t){0, 0, 0};
+    seg.heading = 110.8;
+    seg.id = 3;
+    route_save_legacy(&saved);
+    assert(cache_count() == 2);
+    route_load_legacy((geo_pos2_t){0, 0}, 110.8, &loaded);
+    assert(loaded.head != NULL && loaded.head->id == 3);
+    list_free(&loaded);
+    route_load_legacy(stand_b, 110.796066, &loaded);
+    assert(loaded.head != NULL && loaded.head->id == 2);
+    list_free(&loaded);
+    table_free(&disk_cache);
+}
+
+int main(void) {
+    test_boundaries();
+    test_load_save_matrix();
+    test_nearest_and_replacement();
+    test_neighboring_stands();
+    puts("Legacy route 1m/1deg boundaries, 99 load/save cases and neighboring stands passed.");
     return 0;
 }

@@ -271,9 +271,9 @@ static void loader_cases(void)
     route_load_legacy(s.start_pos_geo,s.start_hdg,&out);
     assert(list_count(&out)==1 && vect2_dist(((seg_t *)list_head(&out))->start_pos,s.start_pos)<.01);
     dispose(&out,B_TRUE);
-    /* A start outside the existing 30 m tolerance requires no terrain probe. */
+    /* A start outside 1 m but inside the old 30 m limit requires no probe. */
     double lat,lon,alt;
-    XPLMLocalToWorld(s.start_pos.x+31,430,-s.start_pos.y,&lat,&lon,&alt);
+    XPLMLocalToWorld(s.start_pos.x+2,430,-s.start_pos.y,&lat,&lon,&alt);
     list_init(&out); unsigned probes=sdk.probes;
     route_load_legacy(GEO_POS2(lat,lon),s.start_hdg,&out);
     assert(list_head(&out)==NULL && sdk.probes==probes);
