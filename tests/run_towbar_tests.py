@@ -8,7 +8,6 @@ import tempfile
 
 from towbar_source import without_towbar
 from trace_source import without_trace
-from airport_cache_source import without_airport_cache
 from route_feasibility_source import without_route_feasibility
 from manual_towbar_source import without_manual_towbar
 import run_pushback_speed_tests as fixture

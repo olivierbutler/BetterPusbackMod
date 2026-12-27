@@ -2,14 +2,17 @@
 import json
 from pathlib import Path
 
+from airport_cache_source import without_airport_cache
 from plan_retention_source import without_plan_retention
 
 DELTA = json.loads(Path(__file__).with_name('route_feasibility_delta.json').read_text())
 
 
 def without_route_feasibility(name, source):
-    # #90 was applied on top of these fixes, so it is undone first.
+    # Undo #90, then the hash-checked #89 cache, before the older route changes.
     source = without_plan_retention(name, source)
+    source = without_airport_cache(Path(__file__).resolve().parents[1],
+                                   "src/" + Path(name).name, source)
     for before, after in reversed(DELTA.get(Path(name).name, [])):
         assert source.count(after) == 1, (name, after[:120])
         source = source.replace(after, before, 1)

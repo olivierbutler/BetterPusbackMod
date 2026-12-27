@@ -8,7 +8,6 @@ import sys
 import tempfile
 
 import run_pushback_speed_tests as fixture
-from airport_cache_source import without_airport_cache
 from route_feasibility_source import DELTA, without_route_feasibility
 from manual_towbar_source import without_manual_towbar
 
@@ -43,8 +42,8 @@ assert abort.index('slave_mode = B_FALSE') < abort.index('bp_done_notify()')
 assert 'coupled_state_change()' not in abort
 notify = fixture.function(xplane, 'bp_planner_cancel_notify')
 assert 'start_after_cam = B_FALSE' in notify and 'enable_menu_items()' in notify
-assert 'Pushback route is too tight for the current steering limits. Please replan.' in \
-    (repo / 'data/po/strings.pot').read_text()
+catalog = re.sub(r'"\n[ \t]*"', '', (repo / 'data/po/strings.pot').read_text())
+assert 'Pushback route is too tight for the current steering limits. Please replan.' in catalog
 
 with tempfile.TemporaryDirectory(prefix='bpb-route-feasibility-') as tmp:
     tmp = Path(tmp)
