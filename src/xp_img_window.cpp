@@ -314,6 +314,15 @@ bool XPImgWindowInit() {
 	ImgWindow::sFontAtlas->LoadStandardFonts(packCfg);
 #endif
 
+	// Desktop-pace tooltip hover delay (double the 25-cycle default; high-watermark
+	// auto-dismiss cascades after display and stays unchanged).
+	{
+		static ImGui::TimedTooltip::TooltipConfig s_tipCfg;
+		s_tipCfg = ImGui::TimedTooltip::GetConfig();
+		s_tipCfg.hover_delay_cycles = 50;
+		ImGui::TimedTooltip::SetDefaultTooltipConfig(&s_tipCfg);
+	}
+
 	return true;
 }
 
