@@ -416,6 +416,7 @@ private:
   int mPendingTab = -1;
   bool mLastLegacyForZippie = false;
   bool mZippieInited = false;
+  bool mLastVrEnabled = false;
   float mMeasuredLowerPanelH = 0.0f;
   const char *radio_dev, *sound_dev, *plg_to_exclude, *plg_acf_to_exclude;
   void LoadConfig(void);
@@ -435,11 +436,12 @@ protected:
 
 SettingsWindow::SettingsWindow(WndMode _mode)
     : XPImgWindow((_mode == WND_MODE_FLOAT_CENTERED && bp_ui_prefs().HasKey("prefs_window"))
-                      ? WND_MODE_FLOAT
-                      : _mode,
+                      ? WND_MODE_FLOAT_OR_VR
+                      : ((_mode == WND_MODE_FLOAT_CENTERED) ? WND_MODE_FLOAT_CNT_VR : _mode),
                   WND_STYLE_CHROME,
                   WndRect(0, MAIN_WINDOW_H, MAIN_WINDOW_W, 0)),
       is_destroy(B_FALSE), for_credit(0), save_disabled(bp_started) {
+  mLastVrEnabled = IsVREnabled();
   SetWindowTitle(_("BetterPushback Preferences"));
   SetWindowResizingLimits(520, 360, 2400, 1800);
   mChromeConfig.title = _("BetterPushback Preferences");
@@ -967,6 +969,13 @@ ImGuiWindowFlags_ SettingsWindow::beforeBegin() {
 }
 
 void SettingsWindow::buildInterface() {
+  // Seamlessly move already-open Preferences into VR (or back to 2D) on live VR mode switches.
+  const bool vrNow = IsVREnabled();
+  if (vrNow != mLastVrEnabled || (vrNow && !IsInVR())) {
+    mLastVrEnabled = vrNow;
+    DeferSafeAction([this]() { moveForVR(); });
+  }
+
   if (is_chinese) {
     ImGui::PushFont(XPImgWindow::fontChinese, 0.0f);
   }

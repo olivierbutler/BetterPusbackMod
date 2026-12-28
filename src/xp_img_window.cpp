@@ -186,11 +186,17 @@ XPImgWindow::~XPImgWindow() {
 
 /// Set the window mode, move the window if needed
 void XPImgWindow::SetMode(WndMode _mode) {
-	// auto-set VR mode if requested
-	if (_mode == WND_MODE_FLOAT_OR_VR)
-		_mode = IsVREnabled() ? WND_MODE_VR : WND_MODE_FLOAT;
-	else if (_mode == WND_MODE_FLOAT_CNT_VR)
-		_mode = IsVREnabled() ? WND_MODE_VR : WND_MODE_FLOAT_CENTERED;
+	// Auto-promote to VR whenever X-Plane is actively in VR so a newly opened
+	// window is never scheduled for a delayed 2D reposition callback.
+	if (IsVREnabled() &&
+		(_mode == WND_MODE_FLOAT || _mode == WND_MODE_FLOAT_CENTERED ||
+		 _mode == WND_MODE_FLOAT_OR_VR || _mode == WND_MODE_FLOAT_CNT_VR)) {
+		_mode = WND_MODE_VR;
+	} else if (_mode == WND_MODE_FLOAT_OR_VR) {
+		_mode = WND_MODE_FLOAT;
+	} else if (_mode == WND_MODE_FLOAT_CNT_VR) {
+		_mode = WND_MODE_FLOAT_CENTERED;
+	}
 
 	// Floating: Save current geometry to have a chance to get back there
 	if (GetMode() == WND_MODE_FLOAT && _mode != WND_MODE_FLOAT)
@@ -253,8 +259,14 @@ float XPImgWindow::cbChangeWndMode(float, float, int, void* inRefcon) {
 		delete& wnd;
 
 	// Has user requested a change in window mode?
-	else if (wnd.nextWinMode > WND_MODE_NONE)
-		wnd.SetMode(wnd.nextWinMode);
+	else if (wnd.nextWinMode > WND_MODE_NONE) {
+		// Never yank an active VR window back to 2D floating!
+		if (wnd.IsVREnabled() && wnd.nextWinMode == WND_MODE_FLOAT) {
+			wnd.nextWinMode = WND_MODE_NONE;
+		} else {
+			wnd.SetMode(wnd.nextWinMode);
+		}
+	}
 
 	return 0.0f;
 }
