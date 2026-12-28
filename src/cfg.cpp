@@ -439,7 +439,10 @@ protected:
 };
 
 SettingsWindow::SettingsWindow(WndMode _mode)
-    : XPImgWindow(_mode, WND_STYLE_CHROME,
+    : XPImgWindow((_mode == WND_MODE_FLOAT_CENTERED && bp_ui_prefs().HasKey("prefs_window"))
+                      ? WND_MODE_FLOAT
+                      : _mode,
+                  WND_STYLE_CHROME,
                   WndRect(0, MAIN_WINDOW_H, MAIN_WINDOW_W, 0)),
       is_destroy(B_FALSE), for_credit(0), save_disabled(bp_started) {
   SetWindowTitle(_("BetterPushback Preferences"));
