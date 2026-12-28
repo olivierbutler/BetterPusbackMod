@@ -24,6 +24,7 @@
 #include <XPLMGraphics.h>
 #include <XPLMPlanes.h>
 #include <XPLMPlugin.h>
+#include <XPLMProcessing.h>
 #include <XPStandardWidgets.h>
 #include <XPWidgets.h>
 
@@ -119,9 +120,9 @@ void set_fov_values_impl(fov_t *values);
 void fetchGitVersion(void);
 
 const char *ground_crew_audio_volume_tooltip =
-    "Ground crew audio relative default audio volume:\n"
-    "The volume can be changed here or by using the dataref:\n"
-    "'bp/ground_crew_audio_volume'";
+    "### Ground Crew Audio Volume\n"
+    "Relative playback volume for ground crew radio callouts (also adjustable via dataref `bp/ground_crew_audio_volume`).\n\n"
+    "<small>_Release or scroll the slider to hear a live ground-crew voice preview._</small>";
 
 const char *ground_ops_ui_size_tooltip =
     "Scales the complete Ground Operations interface, including text, "
@@ -370,6 +371,7 @@ public:
   bool_t save_disabled;
 
   ~SettingsWindow() {
+    msg_preview_fini();
     bp_ui_prefs_save_if_dirty();
     if (g_bp_ui_prefs) {
       g_bp_ui_prefs->Unbind("prefs_window");
@@ -417,6 +419,7 @@ private:
   bool mLastLegacyForZippie = false;
   bool mZippieInited = false;
   bool mLastVrEnabled = false;
+  float mCrewVolPreviewAt = -1.0f;
   float mMeasuredLowerPanelH = 0.0f;
   const char *radio_dev, *sound_dev, *plg_to_exclude, *plg_acf_to_exclude;
   void LoadConfig(void);
@@ -1125,6 +1128,11 @@ void SettingsWindow::buildPreferencesContent() {
     ImGui::PopFontRole();
   };
 
+  if (mCrewVolPreviewAt > 0.0f && XPLMGetElapsedTime() >= mCrewVolPreviewAt) {
+    mCrewVolPreviewAt = -1.0f;
+    msg_preview_volume(bp_ground_crew_audio_volume);
+  }
+
   const int requestedTab = mPendingTab;
   mPendingTab = -1;
 
@@ -1216,14 +1224,19 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(-FLT_MIN);
         float temp = bp_ground_crew_audio_volume * 100.0f;
-        if (ImGui::MouseWheelSliderWithReset("##ground_crew_audio_volume",
-                                             &temp, 100.0f, 10.0f, 100.0f,
-                                             "%.0f %%",
-                                             ImGuiSliderFlags_AlwaysClamp,
-                                             5.0f)) {
+        const bool crewVolChanged = ImGui::MouseWheelSliderWithReset(
+            "##ground_crew_audio_volume", &temp, 100.0f, 10.0f, 100.0f,
+            "%.0f %%", ImGuiSliderFlags_AlwaysClamp, 5.0f);
+        if (crewVolChanged) {
           bp_ground_crew_audio_volume = temp / 100.0f;
           conf_set_f(bp_conf, "ground_crew_audio_volume",
                      bp_ground_crew_audio_volume);
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+          mCrewVolPreviewAt = -1.0f;
+          msg_preview_volume(bp_ground_crew_audio_volume);
+        } else if (crewVolChanged && !ImGui::IsItemActive()) {
+          mCrewVolPreviewAt = XPLMGetElapsedTime() + 0.22f;
         }
         Tooltip(_(ground_crew_audio_volume_tooltip));
 
@@ -1971,6 +1984,7 @@ void bp_conf_fini(void) {
     return;
 
   destroy_setup_window();
+  msg_preview_fini();
   bp_ui_prefs_fini();
   conf_free(bp_conf);
   bp_conf = NULL;

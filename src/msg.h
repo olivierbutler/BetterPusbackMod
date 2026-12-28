@@ -72,6 +72,9 @@ double msg_dur(message_t msg);
 
 void msg_get_caption_state(msg_caption_state_t *state);
 
+void msg_preview_volume(float vol);
+void msg_preview_fini(void);
+
 #ifdef    __cplusplus
 }
 #endif

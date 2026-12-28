@@ -295,8 +295,64 @@ msg_init(const char *my_lang, const char *icao, lang_pref_t lang_pref) {
     return (B_FALSE);
 }
 
+static alc_t *preview_alc = NULL;
+static wav_t *preview_wav = NULL;
+
+void
+msg_preview_fini(void) {
+    if (preview_wav != NULL) {
+        wav_stop(preview_wav);
+        wav_free(preview_wav);
+        preview_wav = NULL;
+    }
+    if (preview_alc != NULL) {
+        openal_fini(preview_alc);
+        preview_alc = NULL;
+    }
+}
+
+void
+msg_preview_volume(float vol) {
+    if (vol <= 0.005f)
+        return;
+    if (inited && msgs[MSG_START_PB_NOSTART].wav != NULL) {
+        wav_set_gain(msgs[MSG_START_PB_NOSTART].wav, (double) (vol * vol));
+        wav_stop(msgs[MSG_START_PB_NOSTART].wav);
+        (void) wav_play(msgs[MSG_START_PB_NOSTART].wav);
+        return;
+    }
+    if (preview_alc == NULL) {
+        const char *radio_dev = NULL;
+        bool_t shared_ctx = B_FALSE;
+        if (bp_conf != NULL) {
+            (void) conf_get_str(bp_conf, "radio_device", &radio_dev);
+            (void) conf_get_b(bp_conf, "shared_ctx", &shared_ctx);
+        }
+        preview_alc = openal_init(radio_dev, shared_ctx);
+        if (preview_alc == NULL)
+            return;
+    }
+    if (preview_wav == NULL) {
+        char *path = mkpathname(bp_xpdir, bp_plugindir, "data", "msgs", "en",
+                                "start_pb_nostart.opus", NULL);
+        if (!file_exists(path, NULL)) {
+            free(path);
+            path = mkpathname(bp_xpdir, bp_plugindir, "data", "msgs", "en",
+                              "driving_up.opus", NULL);
+        }
+        preview_wav = wav_load(path, "preview", preview_alc);
+        free(path);
+        if (preview_wav == NULL)
+            return;
+    }
+    wav_set_gain(preview_wav, (double) (vol * vol));
+    wav_stop(preview_wav);
+    (void) wav_play(preview_wav);
+}
+
 void
 msg_fini(void) {
+    msg_preview_fini();
     if (!inited)
         return;
     for (message_t msg = 0; msg < MSG_NUM_MSGS; msg++) {
