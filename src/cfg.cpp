@@ -769,8 +769,10 @@ bool_t SettingsWindow::comboList(comboList_t *list, const char *tip,
           ImGui::IsItemActive() || is_changed) {
         ImGui::TimedTooltip::ClearActiveTooltip();
       } else {
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 2.0f));
         ImGui::TimedTooltip::TextMDProxy(ImGui::GetID(list->name), overClosed,
                                          "%s", tip);
+        ImGui::PopStyleVar();
       }
     }
     return is_changed;
@@ -806,8 +808,10 @@ bool_t SettingsWindow::comboList(comboList_t *list, const char *tip,
           ImGui::IsItemActive() || is_changed) {
         ImGui::TimedTooltip::ClearActiveTooltip();
       } else {
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 2.0f));
         ImGui::TimedTooltip::TextMDProxy(ImGui::GetID(list->name), overClosed,
                                          "%s", tip);
+        ImGui::PopStyleVar();
       }
     }
   } else {
@@ -889,7 +893,9 @@ bool SettingsWindow::CenterButton(const char *text) {
 
 void SettingsWindow::Tooltip(const char *tip) {
   if (tip && tip[0] != '\0') {
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f, 2.0f));
     ImGui::TimedTooltip::Markdown::Text("%s", tip);
+    ImGui::PopStyleVar();
   }
 }
 
