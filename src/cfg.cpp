@@ -422,6 +422,7 @@ private:
   float mCrewVolPreviewAt = -1.0f;
   float mMeasuredLowerPanelH = 0.0f;
   float mImGeeBadgeW = 0.0f;
+  float mImGeeBadgeH = 0.0f;
   const char *radio_dev, *sound_dev, *plg_to_exclude, *plg_acf_to_exclude;
   void LoadConfig(void);
   void SaveConfig(void);
@@ -1807,20 +1808,7 @@ void SettingsWindow::buildPreferencesContent() {
 
   ImGui::Dummy(ImVec2(0.0f, footerTextGap));
 
-  {
-    const float titleRowY = ImGui::GetCursorPosY();
-    CenterText(COPYRIGHT_TITLE);
-    const float afterTitleY = ImGui::GetCursorPosY();
-    const float estBadgeW = (mImGeeBadgeW > 10.0f) ? mImGeeBadgeW : std::round(126.0f * zoom);
-    const float rightX =
-        ImGui::GetWindowContentRegionMax().x - estBadgeW;
-    if (rightX > ImGui::GetWindowWidth() * 0.56f) {
-      ImGui::SetCursorPos(ImVec2(rightX, titleRowY));
-      ImGui::ImGeeBadge("##bpb_imgee_badge");
-      mImGeeBadgeW = ImGui::GetItemRectSize().x;
-    }
-    ImGui::SetCursorPosY(afterTitleY);
-  }
+  CenterText(COPYRIGHT_TITLE);
   CenterText(_(COPYRIGHT1));
   if (for_credit > 4) {
     CenterText("Thanks and Credit to slgoldberg for better pushing me :)");
@@ -1833,7 +1821,32 @@ void SettingsWindow::buildPreferencesContent() {
     }
   }
 
-  CenterText(_(TOOLTIP_HINT));
+  {
+    const char *hintStr = _(TOOLTIP_HINT);
+    const float bottomRowY = ImGui::GetCursorPosY();
+    const float estBadgeW = (mImGeeBadgeW > 10.0f) ? mImGeeBadgeW : std::round(126.0f * zoom);
+    const float rightX = ImGui::GetWindowContentRegionMax().x - estBadgeW;
+    const float hintW = ImGui::CalcTextSize(hintStr).x;
+    const float naturalCenterX = (ImGui::GetWindowWidth() - hintW) * 0.5f;
+    const float safeX = (naturalCenterX + hintW + 10.0f > rightX)
+                            ? (std::max)(ImGui::GetStyle().WindowPadding.x,
+                                         rightX - 10.0f - hintW)
+                            : naturalCenterX;
+    ImGui::SetCursorPosX(safeX);
+    ImGui::TextUnformatted(hintStr);
+    const float afterBottomY = ImGui::GetCursorPosY();
+    if (rightX > ImGui::GetWindowWidth() * 0.50f) {
+      const float textH = ImGui::GetTextLineHeight();
+      const float badgeOffsetY =
+          (mImGeeBadgeH > 0.0f) ? std::floor((textH - mImGeeBadgeH) * 0.5f) : -2.0f;
+      ImGui::SetCursorPos(ImVec2(rightX, bottomRowY + badgeOffsetY));
+      ImGui::ImGeeBadge("##bpb_imgee_badge");
+      const ImVec2 bsz = ImGui::GetItemRectSize();
+      mImGeeBadgeW = bsz.x;
+      mImGeeBadgeH = bsz.y;
+    }
+    ImGui::SetCursorPosY(afterBottomY);
+  }
 
   ImGui::PopStyleVar(3);
 }
