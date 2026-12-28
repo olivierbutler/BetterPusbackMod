@@ -333,15 +333,15 @@ jobs:
           python3 -m pip install --quiet reportlab pillow pypdf
           VER="$(git describe --abbrev=0 --tags 2>/dev/null || echo v1.16)"
           python3 src/ImgWindow/contrib/ImGee/tools/generate_manual.py \
-            --output "BetterPushback_User_Guide.pdf" \
+            --output "Documentation/BetterPushback_User_Guide.pdf" \
             --title "BetterPushback User Guide" \
             --subtitle "X-Plane 11 & X-Plane 12 -- ${VER}" \
             --header "BetterPushback User Guide -- ${VER}" \
             --footer "BetterPushback for X-Plane -- S. Kiselkov, Robwell, O. Butler & Contributors" \
-            "USER_GUIDE.md"
+            "Documentation/USER_GUIDE.md"
           python3 - <<'EOF'
           import sys, pypdf
-          r = pypdf.PdfReader("BetterPushback_User_Guide.pdf")
+          r = pypdf.PdfReader("Documentation/BetterPushback_User_Guide.pdf")
           print(f"PDF verified: {len(r.pages)} pages, {len(r.outline)} outline entries")
           assert len(r.pages) >= 2, "PDF unexpectedly short"
           full = "\n".join((p.extract_text() or "") for p in r.pages)
@@ -365,8 +365,8 @@ jobs:
             BetterPushback_doors.cfg \
             plg_exclude.cfg \
             COPYING \
-            USER_GUIDE.md \
-            BetterPushback_User_Guide.pdf \
+            Documentation/USER_GUIDE.md \
+            Documentation/BetterPushback_User_Guide.pdf \
             data/msgs/README.txt \
             data/msgs/cc_aliases.cfg \
             objects/tugs/LIVERIES_HOWTO.txt \

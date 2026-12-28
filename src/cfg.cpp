@@ -311,7 +311,7 @@ static bool_t preferences_save_allowed(bool_t disabled) {
 
 static std::unique_ptr<ImgWindowPrefs> g_bp_ui_prefs;
 
-static ImgWindowPrefs &bp_ui_prefs() {
+ImgWindowPrefs &bp_ui_prefs() {
   if (!g_bp_ui_prefs) {
     char *path = mkpathname(CONF_DIRS, "BetterPushback-ui.prf", NULL);
     std::string prefsPath = (path != nullptr && path[0] != '\0')
@@ -323,7 +323,7 @@ static ImgWindowPrefs &bp_ui_prefs() {
   return *g_bp_ui_prefs;
 }
 
-static void bp_ui_prefs_save_if_dirty() {
+void bp_ui_prefs_save_if_dirty() {
   if (g_bp_ui_prefs) {
     (void)g_bp_ui_prefs->SaveIfDirty();
   }
@@ -421,6 +421,7 @@ private:
   bool mLastVrEnabled = false;
   float mCrewVolPreviewAt = -1.0f;
   float mMeasuredLowerPanelH = 0.0f;
+  float mImGeeBadgeW = 0.0f;
   const char *radio_dev, *sound_dev, *plg_to_exclude, *plg_acf_to_exclude;
   void LoadConfig(void);
   void SaveConfig(void);
@@ -1806,7 +1807,20 @@ void SettingsWindow::buildPreferencesContent() {
 
   ImGui::Dummy(ImVec2(0.0f, footerTextGap));
 
-  CenterText(COPYRIGHT_TITLE);
+  {
+    const float titleRowY = ImGui::GetCursorPosY();
+    CenterText(COPYRIGHT_TITLE);
+    const float afterTitleY = ImGui::GetCursorPosY();
+    const float estBadgeW = (mImGeeBadgeW > 10.0f) ? mImGeeBadgeW : std::round(126.0f * zoom);
+    const float rightX =
+        ImGui::GetWindowContentRegionMax().x - estBadgeW;
+    if (rightX > ImGui::GetWindowWidth() * 0.56f) {
+      ImGui::SetCursorPos(ImVec2(rightX, titleRowY));
+      ImGui::ImGeeBadge("##bpb_imgee_badge");
+      mImGeeBadgeW = ImGui::GetItemRectSize().x;
+    }
+    ImGui::SetCursorPosY(afterTitleY);
+  }
   CenterText(_(COPYRIGHT1));
   if (for_credit > 4) {
     CenterText("Thanks and Credit to slgoldberg for better pushing me :)");

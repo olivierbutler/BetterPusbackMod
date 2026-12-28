@@ -21,8 +21,10 @@
 #include "xplane.h"
 
 #include "ImgWindow/contrib/ImgDocWindow.h"
+#include "ImgWindow/contrib/ImgWindowPrefs.h"
 
 #include <acfutils/conf.h>
+#include <acfutils/helpers.h>
 #include <acfutils/log.h>
 
 #include <algorithm>
@@ -47,12 +49,19 @@ public:
         SetFallbackMarkdown(
             "# BetterPushback User Guide\n\n"
             "> [!WARNING]\n"
-            "> `USER_GUIDE.md` was not found in the BetterPushback plugin folder.\n\n"
+            "> `Documentation/USER_GUIDE.md` was not found in the BetterPushback plugin folder.\n\n"
             "Make sure the complete release `BetterPushback` folder (including "
-            "`USER_GUIDE.md` and `BetterPushback_User_Guide.pdf`) is installed under "
+            "`Documentation/USER_GUIDE.md` and `Documentation/BetterPushback_User_Guide.pdf`) is installed under "
             "`X-Plane/Resources/plugins/BetterPushback/`.\n");
-        LoadMarkdownFile("USER_GUIDE.md");
-        SetCompanionPdfPath("BetterPushback_User_Guide.pdf");
+        {
+            char *docPath = mkpathname(bp_xpdir, bp_plugindir, "Documentation",
+                                       "USER_GUIDE.md", NULL);
+            const bool hasDocDir = (docPath != nullptr && file_exists(docPath, nullptr));
+            free(docPath);
+            LoadMarkdownFile(hasDocDir ? "Documentation/USER_GUIDE.md" : "USER_GUIDE.md");
+            SetCompanionPdfPath(hasDocDir ? "Documentation/BetterPushback_User_Guide.pdf"
+                                          : "BetterPushback_User_Guide.pdf");
+        }
         SetAutoReloadOnDiskChange(true);
 
         // Never trap X-Plane simulator hotkeys on passive clicks inside the guide.
@@ -86,32 +95,37 @@ public:
         mMdConfig.headingFormats[3].spaceAfter  = 0.0f;
         cfg.markdownConfig = &mMdConfig;
 
-        // Default appearance (overridden if saved state exists in BetterPushback.cfg).
+        // Default appearance (overridden if saved state exists in BetterPushback-ui.prf).
         SetTransparentHud(true);
         SetWindowOpacity(0.92f);
         SetTheme(static_cast<int>(ImGui::DocumentViewerTheme_Charcoal));
 
-        if (bp_conf != nullptr) {
+        // One-time migration from legacy BetterPushback.cfg into atomic BetterPushback-ui.prf
+        // so moving/theming the User Guide never flushes unsaved Preferences edits.
+        if (!bp_ui_prefs().HasKey("user_guide") && bp_conf != nullptr) {
             const char *saved = nullptr;
             if (conf_get_str(bp_conf, "doc_viewer_state", &saved) &&
                 saved != nullptr && saved[0] != '\0') {
-                ImportStateString(saved);
+                bp_ui_prefs().SetRaw("user_guide", saved);
             }
         }
+        bp_ui_prefs().Bind("user_guide", *this);
 
         // Persist geometry, zoom, theme, glass, opacity, cursors, and dock state
-        // automatically whenever the user adjusts the window.
-        SetOnUserStateChangedCallback([this]() { SavePrefs(); });
+        // automatically into BetterPushback-ui.prf whenever the user adjusts the window.
+        SetOnUserStateChangedCallback([this]() {
+            bp_ui_prefs().MarkDirty();
+            SavePrefs();
+        });
+    }
+
+    ~BpUserGuideWindow() override {
+        bp_ui_prefs().Unbind("user_guide");
+        bp_ui_prefs_save_if_dirty();
     }
 
     void SavePrefs() const {
-        if (bp_conf == nullptr)
-            return;
-        const std::string state = ExportStateString();
-        if (state.empty())
-            return;
-        conf_set_str(bp_conf, "doc_viewer_state", state.c_str());
-        (void)bp_conf_save();
+        bp_ui_prefs_save_if_dirty();
     }
 
 protected:

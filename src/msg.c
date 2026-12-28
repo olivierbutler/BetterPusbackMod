@@ -297,6 +297,7 @@ msg_init(const char *my_lang, const char *icao, lang_pref_t lang_pref) {
 
 static alc_t *preview_alc = NULL;
 static wav_t *preview_wav = NULL;
+static int preview_last_clip = -1;
 
 void
 msg_preview_fini(void) {
@@ -309,16 +310,87 @@ msg_preview_fini(void) {
         openal_fini(preview_alc);
         preview_alc = NULL;
     }
+    preview_last_clip = -1;
+}
+
+static bool_t
+preview_dir_has_clip(const char *dir_name, const char *filename) {
+    char *path = mkpathname(bp_xpdir, bp_plugindir, "data", "msgs",
+                            dir_name, filename, NULL);
+    bool_t ok = file_exists(path, NULL);
+    free(path);
+    return (ok);
+}
+
+static const char *
+resolve_preview_voice_dir(const char *filename) {
+    static const char *const kEnglishDirs[] = {
+        "en(brittany)", "en(catstrator)", "en(jonfly)",
+        "en_GB", "en_AU", "en"
+    };
+    static char custom_dir[32];
+    const char *lang = NULL;
+    int lang_pref = LANG_PREF_MATCH_REAL;
+
+    if (bp_conf != NULL) {
+        (void) conf_get_str(bp_conf, "lang", &lang);
+        (void) conf_get_i(bp_conf, "lang_pref", &lang_pref);
+    }
+
+    if (lang_pref != LANG_PREF_MATCH_ENGLISH &&
+        lang != NULL && lang[0] != '\0' &&
+        strcmp(lang, "xp_l") != 0 && strncmp(lang, "en", 2) != 0) {
+        if (preview_dir_has_clip(lang, filename)) {
+            strlcpy(custom_dir, lang, sizeof(custom_dir));
+            return (custom_dir);
+        }
+        if (strlen(lang) > 2) {
+            char base[3] = { lang[0], lang[1], '\0' };
+            if (preview_dir_has_clip(base, filename)) {
+                strlcpy(custom_dir, base, sizeof(custom_dir));
+                return (custom_dir);
+            }
+        }
+    }
+
+    for (size_t i = 0; i < ARRAY_NUM_ELEM(kEnglishDirs); i++) {
+        if (preview_dir_has_clip(kEnglishDirs[i], filename))
+            return (kEnglishDirs[i]);
+    }
+    return ("en");
 }
 
 void
 msg_preview_volume(float vol) {
+    static const message_t kPreviewMsgs[] = {
+        MSG_DRIVING_UP,
+        MSG_PLAN_START,
+        MSG_PLAN_END,
+        MSG_RDY2CONN,
+        MSG_CONNECTED,
+        MSG_DISCO,
+        MSG_OP_COMPLETE
+    };
+    const int count = (int) ARRAY_NUM_ELEM(kPreviewMsgs);
+    int pick;
+
     if (vol <= 0.005f)
         return;
-    if (inited && msgs[MSG_START_PB_NOSTART].wav != NULL) {
-        wav_set_gain(msgs[MSG_START_PB_NOSTART].wav, (double) (vol * vol));
-        wav_stop(msgs[MSG_START_PB_NOSTART].wav);
-        (void) wav_play(msgs[MSG_START_PB_NOSTART].wav);
+
+    pick = (int) (crc64_rand() % (uint64_t) count);
+    if (pick == preview_last_clip && count > 1)
+        pick = (pick + 1 + (int) (crc64_rand() % (uint64_t) (count - 1))) % count;
+    preview_last_clip = pick;
+
+    const message_t msg = kPreviewMsgs[pick];
+
+    if (inited && msgs[msg].wav != NULL) {
+        for (message_t m = 0; m < MSG_NUM_MSGS; m++) {
+            if (msgs[m].wav != NULL)
+                wav_stop(msgs[m].wav);
+        }
+        wav_set_gain(msgs[msg].wav, (double) (vol * vol));
+        (void) wav_play(msgs[msg].wav);
         return;
     }
     if (preview_alc == NULL) {
@@ -332,21 +404,21 @@ msg_preview_volume(float vol) {
         if (preview_alc == NULL)
             return;
     }
-    if (preview_wav == NULL) {
-        char *path = mkpathname(bp_xpdir, bp_plugindir, "data", "msgs", "en",
-                                "start_pb_nostart.opus", NULL);
-        if (!file_exists(path, NULL)) {
-            free(path);
-            path = mkpathname(bp_xpdir, bp_plugindir, "data", "msgs", "en",
-                              "driving_up.opus", NULL);
-        }
-        preview_wav = wav_load(path, "preview", preview_alc);
+    if (preview_wav != NULL) {
+        wav_stop(preview_wav);
+        wav_free(preview_wav);
+        preview_wav = NULL;
+    }
+    {
+        const char *dir_name = resolve_preview_voice_dir(msgs[msg].filename);
+        char *path = mkpathname(bp_xpdir, bp_plugindir, "data", "msgs",
+                                dir_name, msgs[msg].filename, NULL);
+        preview_wav = wav_load(path, msgs[msg].filename, preview_alc);
         free(path);
         if (preview_wav == NULL)
             return;
     }
     wav_set_gain(preview_wav, (double) (vol * vol));
-    wav_stop(preview_wav);
     (void) wav_play(preview_wav);
 }
 
