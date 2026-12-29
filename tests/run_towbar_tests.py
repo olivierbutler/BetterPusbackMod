@@ -7,6 +7,7 @@ import sys
 import tempfile
 
 from towbar_source import without_towbar
+from towbar_finish_source import without_towbar_finish
 from trace_source import without_trace
 from route_feasibility_source import without_route_feasibility
 from manual_towbar_source import without_manual_towbar
@@ -64,7 +65,7 @@ with tempfile.TemporaryDirectory(prefix="bpb-towbar-") as temp:
     route_fixture = tmp / "speed_driving.inc"
     route_fixture.write_text(without_trace(route_fixture.read_text()))
     lib = repo.parent / "libacfutils"
-    controller = (repo / "src/bp.c").read_text()
+    controller = without_towbar_finish((repo / "src/bp.c").read_text())
     driving = (repo / "src/driving.c").read_text()
     (tmp / "towbar_speed_integration.inc").write_text(
         fixture.struct(controller, "motion") + "\n" +
