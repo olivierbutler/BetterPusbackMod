@@ -219,6 +219,8 @@ static dr_t pb_set_remote_dr, pb_set_override_dr;
 static dr_cfg_t pb_set_remote_dr_cfg, pb_set_override_dr_cfg;
 static dr_t bp_groud_crew_audio_volume_dr;
 static dr_t wing_walker_signal_dr;
+static dr_t wing_walker_gesture_dr, wing_walker_turn_dr, wing_walker_stride_dr;
+static dr_t wing_walker_gaze_dr;
 /* BP_TRACE_BEGIN */
 static dr_t trace_enabled_dr, trace_status_dr, trace_dropped_dr;
 static int trace_enabled_value, trace_status_value, trace_dropped_value;
@@ -253,6 +255,8 @@ trace_dropped_read(dr_t *dr, void *value)
 /* BP_TRACE_END */
 float bp_ground_crew_audio_volume ;
 static float wing_walker_signal_value;
+static float wing_walker_gesture_value, wing_walker_turn_value, wing_walker_stride_value;
+static float wing_walker_gaze_value;
 bool_t bp_started = B_FALSE;
 bool_t bp_connected = B_FALSE;
 bool_t slave_mode = B_FALSE;
@@ -1548,6 +1552,15 @@ XPluginStart(char *name, char *sig, char *desc)
      */
     dr_create_f(&wing_walker_signal_dr, &wing_walker_signal_value, B_FALSE,
                 WING_WALKER_SIGNAL_DATAREF);
+    dr_create_f(&wing_walker_gesture_dr, &wing_walker_gesture_value, B_FALSE,
+                WING_WALKER_GESTURE_DATAREF);
+    dr_create_f(&wing_walker_turn_dr, &wing_walker_turn_value, B_FALSE,
+                WING_WALKER_TURN_DATAREF);
+    dr_create_f(&wing_walker_stride_dr, &wing_walker_stride_value, B_FALSE,
+                WING_WALKER_STRIDE_DATAREF);
+    dr_create_f(&wing_walker_gaze_dr, &wing_walker_gaze_value, B_FALSE,
+                WING_WALKER_GAZE_DATAREF);
+    wing_walker_init();
 
     slave_mode_dr_cfg.write_cb = slave_mode_cb;
     slave_mode_dr_cfg.write_scalar_cb = cache_slave_write;
@@ -1627,6 +1640,11 @@ XPluginStop(void)
     dr_delete(&bp_tug_name_dr);
     dr_delete(&pb_set_remote_dr);
     dr_delete(&pb_set_override_dr);
+    wing_walker_shutdown();
+    dr_delete(&wing_walker_gaze_dr);
+    dr_delete(&wing_walker_stride_dr);
+    dr_delete(&wing_walker_turn_dr);
+    dr_delete(&wing_walker_gesture_dr);
     dr_delete(&wing_walker_signal_dr);
     dcr_fini();
 
@@ -1663,6 +1681,13 @@ XPluginReceiveMessage(XPLMPluginID from, int msg, void *param)
     UNUSED(from);
     UNUSED(param);
 
+    if (msg == XPLM_MSG_PLANE_UNLOADED || msg == XPLM_MSG_PLANE_CRASHED ||
+        msg == XPLM_MSG_SCENERY_LOADED || msg == XPLM_MSG_AIRPORT_LOADED ||
+        msg == XPLM_MSG_PLANE_LOADED) {
+        wing_walker_cancel_departure();
+        wing_walker_free(bp_ls.wing_walker);
+        bp_ls.wing_walker = NULL;
+    }
     if ((intptr_t)param == 0) {
         if (msg == XPLM_MSG_PLANE_LOADED)
             cache_plane_unloaded = B_FALSE;
@@ -2019,6 +2044,7 @@ errout:
 static void
 bp_priv_disable(void)
 {
+    wing_walker_cancel_departure();
     cache_ready_value = 0;
     if (!cache_shell_enabled && !inited)
         return;
