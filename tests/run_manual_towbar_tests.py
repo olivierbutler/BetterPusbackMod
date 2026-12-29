@@ -11,12 +11,13 @@ from trace_source import without_trace
 from manual_towbar_source import without_manual_towbar
 from plan_retention_source import without_plan_retention
 from standstill_source import without_standstill
+from towbar_finish_source import without_towbar_finish
 
 repo = Path(__file__).resolve().parents[1]
 lib = repo.parent / "libacfutils"
 # Upstream immediately before PR #91, including the airport-cache merge.
 baseline = "c06e2e53728e3841959f8f3d66907cd9a7b12725"
-live = (repo / "src/bp.c").read_text()
+live = without_towbar_finish((repo / "src/bp.c").read_text())
 source = without_trace(live)
 pre_hold = without_trace(without_standstill("bp.c", live))
 base = subprocess.check_output(["git", "show", f"{baseline}:src/bp.c"], cwd=repo, text=True)
@@ -25,7 +26,7 @@ for path in ("src/bp.c", "src/towbar_kinematics.h"):
     before_hold = subprocess.check_output(
         ["git", "show", f"521f3831667febef37a3adff3d4454526e00e2ae:{path}"],
         cwd=repo, text=True)
-    assert without_trace(without_standstill(path, (repo / path).read_text())) == \
+    assert without_trace(without_standstill(path, without_towbar_finish((repo / path).read_text()))) == \
         without_trace(before_hold), path
     original = subprocess.check_output(["git", "show", f"{baseline}:{path}"], cwd=repo, text=True)
     # #90 (plan retention) was applied after #91, so it is undone first.

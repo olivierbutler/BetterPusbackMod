@@ -5,9 +5,11 @@ brake and nosewheel publisher functions. Never update historical references
 to the new implementation.
 """
 import re
+from towbar_finish_source import without_towbar_finish
 
 
 def without_towbar(source):
+    source = without_towbar_finish(source)
     # Keep the older motion and controller oracles pinned to their original
     # automatic selector; manual selection has its own integration cases.
     begin = '/* BP_TUG_SELECTION_BEGIN */'
