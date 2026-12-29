@@ -1,8 +1,10 @@
 """Remove only the reviewed 2x terminal alignment changes from frozen comparisons."""
 from pathlib import Path
+from plugin_exclusion_source import without_plugin_exclusion
 
 
 def without_terminal_crawl(path, source):
+    source = without_plugin_exclusion(path, source)
     if Path(path).name != "bp.c":
         return source
     for block, count in (
