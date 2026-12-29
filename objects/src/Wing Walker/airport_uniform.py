@@ -229,7 +229,7 @@ def make_mesh(name, vertices, faces, material, swatch):
 
 def bare_head(material):
     """New scalp geometry: no portion of the original hard hat is reused."""
-    vertices=[];faces=[];segments=24
+    vertices=[];faces=[];segments=20
     rings=[(1.840,.089,.111),(1.853,.090,.112),(1.873,.090,.111),
            (1.886,.087,.106),(1.910,.075,.090),(1.930,.052,.062),
            (1.941,.025,.029)]
@@ -261,7 +261,7 @@ def bare_head(material):
 
 
 def bare_arms(worker, armature, material):
-    objects=[];segments=16
+    objects=[];segments=12
     sections=[(38,6.3,6.6),(40.5,6.8,7.0),(43.5,6.8,7.0),(47,6.0,6.3),(51.3,5.1,5.3),
               (54.0,5.5,5.7),(58.0,5.6,5.9),(63,4.9,5.2),(68,4.1,4.4),
               (73,3.3,3.7),(77,2.8,3.1)]
@@ -300,14 +300,14 @@ def grip_hand(side, wrist, forearm_direction, wand_direction, material):
     centre=wrist+Vector(forearm_direction).normalized()*.068
     objects=[]
     def ellipsoid(name, pos, scale):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=12,ring_count=8,location=pos)
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=10,ring_count=6,location=pos)
         o=bpy.context.object;o.name=f'{side} {name}'
         from mathutils import Matrix
         o.rotation_euler=Matrix((d,forward,across)).transposed().to_euler()
         o.scale=scale;assign_swatch(o,'skin',material);objects.append(o)
         return o
     def tube(name, points, radius):
-        vs=[];fs=[];sides=8
+        vs=[];fs=[];sides=6
         for i,p in enumerate(points):
             tangent=Vector(points[min(i+1,len(points)-1)])-Vector(points[max(i-1,0)])
             tangent.normalize();u=tangent.cross(d)
@@ -339,7 +339,10 @@ def grip_hand(side, wrist, forearm_direction, wand_direction, material):
            centre-d*.011+forward*.026-across*.029,
            centre+d*.006+forward*.031-across*.015]
     tube('opposing thumb',thumb,.012)
-    ellipsoid('thumb tip',thumb[-1],(.012,.012,.012))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=6,ring_count=4,
+                                         location=thumb[-1],radius=.012)
+    tip=bpy.context.object;tip.name=f'{side} thumb tip'
+    assign_swatch(tip,'skin',material);objects.append(tip)
     return objects, handle_centre
 
 
