@@ -74,6 +74,7 @@
 #include "ground_ops_ui.h"
 #include "handling_timing.h"
 #include "msg.h"
+#include "plugin_exclusion.h"
 #include "post_push_automation.h"
 #include "telemetry.h"
 /* BP_TRACE_BEGIN */
@@ -7018,6 +7019,10 @@ void acf_plg_debut(void)
         acf_tracker_plg_exclude.plg_id = -1;
         if (conf_get_str_per_acf((char *)"plg_acf_to_exclude",
             (char **)&plg_to_exclude)) {
+            if (bp_plugin_exclusion_protected(plg_to_exclude)) {
+                logMsg(BP_INFO_LOG "Ignoring saved xPilot aircraft exclusion");
+                return;
+            }
             acf_tracker_plg_exclude.plg_id =
                 XPLMFindPluginBySignature(plg_to_exclude);
         } else {

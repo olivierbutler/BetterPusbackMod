@@ -4,11 +4,13 @@ from pathlib import Path
 
 from airport_cache_source import without_airport_cache
 from plan_retention_source import without_plan_retention
+from plugin_exclusion_source import without_plugin_exclusion
 
 DELTA = json.loads(Path(__file__).with_name('route_feasibility_delta.json').read_text())
 
 
 def without_route_feasibility(name, source):
+    source = without_plugin_exclusion(name, source)
     # Older source oracles predate the tighter legacy cache match.
     if Path(name).name == "driving.c":
         current = """    /* Recall and replacement must not cross into a neighboring stand. */
