@@ -297,6 +297,10 @@ static void disco_intf_hide(void) { puts("hide-disconnect"); }
 static void telemetry_stop(void) {}
 static void trace_record_frame(void) {}
 void bp_trace_end(void) {}
+int bp_trace_enabled(void) { return 0; }
+bp_trace_observation_t *bp_trace_observation(void) { abort(); }
+void bp_trace_gear_contact(bp_trace_gear_source_t source, int count, const int *contact)
+{ UNUSED(source); UNUSED(count); UNUSED(contact); }
 void bp_trace_force_clear(void) { puts("trace force-clear"); }
 void bp_trace_orientation(double delta, const double q[4])
 { UNUSED(q); printf("trace orientation %a\n", delta); }

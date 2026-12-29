@@ -4,14 +4,29 @@ import json
 import re
 from pathlib import Path
 
+from airport_cache_source import without_airport_cache
 from plan_retention_source import without_plan_retention
 
 DELTA = json.loads(Path(__file__).with_name('route_feasibility_delta.json').read_text())
 
 
 def without_route_feasibility(name, source):
-    # #90 was applied on top of these fixes, so it is undone first.
+    # Older source oracles predate the tighter legacy cache match.
+    if Path(name).name == "driving.c":
+        current = """    /* Recall and replacement must not cross into a neighboring stand. */
+    return (isfinite(route->hdg) && isfinite(anchor->hdg) &&
+        vect3_dist(route->pos_ecef, anchor->pos_ecef) <= 1.0 &&
+        fabs(rel_hdg(route->hdg, anchor->hdg)) <= 1.0);"""
+        previous = """    return (vect3_dist(route->pos_ecef, anchor->pos_ecef) <= 30 &&
+        fabs(rel_hdg(route->hdg, anchor->hdg)) <= 10);"""
+        comment = "apply the pose limits separately."
+        assert source.count(current) == 1 and source.count(comment) == 1
+        source = source.replace(current, previous).replace(
+            comment, "apply 1.13 tolerances separately.")
+    # Undo #90, then the hash-checked #89 cache, before the older route changes.
     source = without_plan_retention(name, source)
+    source = without_airport_cache(Path(__file__).resolve().parents[1],
+                                   "src/" + Path(name).name, source)
     for before, after in reversed(DELTA.get(Path(name).name, [])):
         assert source.count(after) == 1, (name, after[:120])
         source = source.replace(after, before, 1)

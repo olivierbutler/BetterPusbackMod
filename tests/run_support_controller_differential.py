@@ -16,10 +16,9 @@ import shutil
 import signal
 import subprocess
 import tempfile
-from p5_product_projection import reverse_p5
+from p5_product_projection import PIN as BASELINE, reverse_p5
 
 ROOT = Path(__file__).resolve().parents[1]
-BASELINE = "4f5b06b8b798541c6d73b691bf64936b5d2df59d"
 PIN = "2b10d83b78b8dc6f9a8e94bcfea0d4d3c9b85413"
 
 BP = """artificial_delay handling_fraction nw_boot_identity nw_close_rate
@@ -33,7 +32,8 @@ BP = """artificial_delay handling_fraction nw_boot_identity nw_close_rate
     fast_pbrake_is_set fast_pedal_release_observable
     fast_brake_handoff_active fast_brake_handoff_ready pb_enter_ungrabbing
     bp_gather reorient_aircraft tug_rear2acf_nw is_towbar towbar_limit_speed
-    turn_nosewheel_fast turn_nosewheel tug_speed push_at_speed_fast push_at_speed
+    turn_nosewheel_fast turn_nosewheel tug_speed trace_read_gear_contact
+    push_at_speed_fast push_at_speed
     read_gear_info bp_state_init bp_boot_init bp_shut_fini bp_delete_all_segs
     bp_complete pb_step_stopped pb_step_lowering pb_step_ungrabbing_grab
     pb_step_ungrabbing_winch pb_step_ungrabbing recon_handler nearing_end""".split()

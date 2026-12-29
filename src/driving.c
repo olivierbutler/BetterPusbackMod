@@ -1277,8 +1277,10 @@ route_load(geo_pos2_t start_pos, double start_hdg, list_t *segs) {
 
 static bool_t
 legacy_route_matches(const route_t *route, const route_t *anchor) {
-    return (vect3_dist(route->pos_ecef, anchor->pos_ecef) <= 30 &&
-        fabs(rel_hdg(route->hdg, anchor->hdg)) <= 10);
+    /* Recall and replacement must not cross into a neighboring stand. */
+    return (isfinite(route->hdg) && isfinite(anchor->hdg) &&
+        vect3_dist(route->pos_ecef, anchor->pos_ecef) <= 1.0 &&
+        fabs(rel_hdg(route->hdg, anchor->hdg)) <= 1.0);
 }
 
 static route_t *
@@ -1286,7 +1288,7 @@ legacy_route_find(avl_tree_t *table, const route_t *anchor) {
     route_t *best = NULL;
     double best_distance = INFINITY;
 
-    /* Keep 1.14's strict AVL ordering; apply 1.13 tolerances separately. */
+    /* Keep 1.14's strict AVL ordering; apply the pose limits separately. */
     for (route_t *route = avl_first(table); route != NULL;
         route = AVL_NEXT(table, route)) {
         double distance = vect3_dist(route->pos_ecef, anchor->pos_ecef);

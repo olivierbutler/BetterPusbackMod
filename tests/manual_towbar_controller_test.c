@@ -57,6 +57,7 @@ static struct {
 static struct { double route_steer_cmd_deg, nosewheel_steer_request_deg; } bp_telem;
 static struct {
     bool armed, alignment_done, reanchor, fault_handoff, stop_requested;
+    bool terminal_crawl;
     const char *fault;
     double previous_tug_speed;
     bp_bar_speed_t bar_speed;

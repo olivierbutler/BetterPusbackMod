@@ -8,7 +8,6 @@ import tempfile
 from towbar_source import without_towbar
 from trace_source import without_trace
 from route_feasibility_source import without_route_feasibility
-from airport_cache_source import without_airport_cache
 from manual_towbar_source import without_manual_towbar
 from p5_product_projection import reverse_p5
 import run_pushback_speed_tests as fixture
@@ -20,8 +19,8 @@ for path in ("src/bp.c", "src/bp_cam.c", "src/tug.c", "src/tug.h", "src/cfg.cpp"
              "src/fast_brake_handoff.h", "src/driving.c", "src/xplane.c"):
     original = subprocess.check_output(["git", "show", f"{base}:{path}"],
                                        cwd=repo, text=True)
-    current = without_airport_cache(repo, path,
-        without_route_feasibility(path, without_manual_towbar(path, reverse_p5(path, (repo / path).read_text()))))
+    current = without_route_feasibility(path,
+        without_manual_towbar(path, reverse_p5(path, (repo / path).read_text())))
     assert without_towbar(current) == without_towbar(original), path
     if path not in ("src/bp.c", "src/cfg.cpp"):
         assert current == original, path
@@ -66,9 +65,11 @@ with tempfile.TemporaryDirectory(prefix="bpb-towbar-") as temp:
     driving = (repo / "src/driving.c").read_text()
     (tmp / "towbar_speed_integration.inc").write_text(
         fixture.struct(controller, "motion") + "\n" +
+        fixture.constants(controller, "SPEED_COMPLETE_THRESH") + "\n" +
         fixture.definitions(driving, ("ang_vel_speed_limit",)) + "\n" +
         fixture.definitions(controller, ("motion_disarm_watch", "motion_reset",
-            "motion_discontinuity", "is_towbar", "towbar_limit_speed")))
+            "motion_discontinuity", "is_towbar", "towbar_limit_speed",
+            "motion_terminal_crawl_entry")))
     force_owner = fixture.function(controller, "push_at_speed")
     assert force_owner.index("targ_speed = towbar_limit_speed") < force_owner.index("if (!push_at_speed_fast")
     assert "push_at_speed(speed, bp.veh.max_accel" in fixture.function(controller, "stopping_alignment")

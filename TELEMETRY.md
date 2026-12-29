@@ -32,7 +32,7 @@ IO errors and limits stop the affected file rather than affecting pushback.
 File creation uses an atomic exclusive descriptor open on all platforms;
 Windows does not depend on the unsupported `fopen("wx")` mode in msvcrt.dll.
 
-Schema 1 captures one row per processed BPB controller frame, not every X-Plane
+Schema 2 captures one row per processed BPB controller frame, not every X-Plane
 flight-model substep. Frame IDs identify dropped samples. All SDK reads and
 producer observations occur on the simulator main thread; copied, bounded
 snapshots cross a single-producer queue. A background thread exclusively owns
@@ -50,6 +50,21 @@ plugins. `route_owner` is 1 for aircraft guidance, 0 for other/tug guidance,
 and -1 when no line-guidance producer ran. Empty numeric fields mean unavailable;
 the write counters distinguish absent orientation/force writes from zero writes.
 Local trace Z uses BPB's convention, the negative of X-Plane local Z.
+
+Schema 2 appends gear diagnostics to the schema 1 columns for every aircraft,
+tug and movement factor. At frame start, `gear_on_ground_0` through
+`gear_on_ground_9` snapshot the simulator array. `nose_gear_index` identifies
+BPB's selected slot. `nose_gear_leg_m`, `nose_gear_deflection_m` and
+`nose_gear_vertical_force_n` report its leg length, tire deflection and load.
+Unavailable slots and datarefs remain empty.
+
+The actual controller checks are recorded separately: `guard` (push step),
+`towbar` (towbar speed check) and `force` (force calculation). Each has
+`_contact_reads` (attempts), `_contact_missing` (failed reads) and `_contact`
+(first valid value other than 1, otherwise 1 if any read succeeded). A blank
+contact means no valid read. This preserves a brief loss even if contact
+returns in the same frame. `own_pitch_moment_nm` and `tug_weight_force_n`
+describe the last BPB pitch write, not the total simulator moment.
 
 Tracing does not alter steering, brakes, physics writes, route selection or RNG.
 SDK dataref writing tools can toggle the switch; adding its name to a read-only

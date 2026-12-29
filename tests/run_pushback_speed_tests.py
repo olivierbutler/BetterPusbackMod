@@ -9,7 +9,6 @@ import sys
 from pathlib import Path
 from towbar_source import without_towbar
 from route_feasibility_source import without_route_feasibility
-from airport_cache_source import without_airport_cache
 from manual_towbar_source import without_manual_towbar
 from p5_product_projection import reverse_p5
 from trace_source import without_trace
@@ -58,8 +57,9 @@ def steering_reference_driving(src):
 
 def source(file, ref=None):
     if ref is None:
-        return without_trace(without_towbar(without_route_feasibility(file,
-            without_manual_towbar(file, (repo / "src" / file).read_text()))))
+        current = reverse_p5(file, (repo / "src" / file).read_text())
+        projected = without_route_feasibility(file, without_manual_towbar(file, current))
+        return without_trace(without_towbar(projected))
     return subprocess.check_output(["git", "show", f"{ref}:src/{file}"],
                                    cwd=repo, text=True)
 
@@ -93,8 +93,7 @@ def constants(src, names):
 
 
 def protection():
-    now = without_towbar(without_airport_cache(repo, "src/bp.c",
-        without_route_feasibility("bp.c", without_manual_towbar("bp.c", reverse_p5("bp.c", (repo / "src/bp.c").read_text())))))
+    now = source("bp.c")
     base = source("bp.c", controller_ref)
     # PR89 includes upstream door-buffer fixes and additional towbar/trace
     # integration after the historical speed reference. The P5 exact
@@ -111,9 +110,7 @@ def protection():
         if name not in changed:
             assert function(now, name) == function(base, name), name
     for path in ("fast_brake_handoff.h", "bp_cam.c"):
-        current = without_towbar(without_airport_cache(repo, f"src/{path}",
-        without_route_feasibility(path, without_manual_towbar(path, reverse_p5(path, (repo / "src" / path).read_text())))))
-        assert current == source(path, controller_ref), path
+        assert source(path) == source(path, controller_ref), path
     corrected = steering_reference_bp(base)
     for name in ("nearing_end", "tug_speed"):
         assert function(now, name) == function(corrected, name), name
@@ -137,11 +134,13 @@ def protection():
 
 
 def prepare(temp):
-    bp, bh, tug, th, drv = (source(n) for n in
-        ("bp.c", "bp.h", "tug.c", "tug.h", "driving.c"))
+    # Exercise the live automatic controller, not the frozen comparison.
+    bp = without_towbar(without_trace((repo / "src/bp.c").read_text(), keep_crawl=True))
+    bh = without_towbar((repo / "src/bp.h").read_text())
+    tug, th, drv = (source(n) for n in ("tug.c", "tug.h", "driving.c"))
     for header in ("driving.h", "pushback_speed.h", "telemetry.h"):
-        (temp / header).write_text(source(header))
-    (temp / "telemetry.c").write_text(source("telemetry.c"))
+        (temp / header).write_text((repo / "src" / header).read_text())
+    (temp / "telemetry.c").write_text((repo / "src/telemetry.c").read_text())
     names = """veh_pos2fixed_pos drive_on_line next_seg_speed straight_run_speed
         turn_run_speed turn_run drive_segs ang_vel_speed_limit""".split()
     historical_source = source("driving.c", driving_ref)
@@ -182,7 +181,8 @@ def prepare(temp):
         bp_gather draw_tugs pb_step_pushing pb_step_stopping bp_request_pause
         bp_request_resume recon_handler corr_acf_pos nearing_end telemetry_begin_frame
         telemetry_start telemetry_start_impl telemetry_sanitize_name telemetry_refresh_speed_limits""".split()
-    roots += ["stopping_alignment"]
+    roots += ["stopping_alignment", "fast_brake_handoff_active", "fast_brake_handoff_ready",
+              "pb_step_stopped"]
     roots += [n for n in re.findall(pattern, bp, re.M) if n.startswith(
         ("motion_", "bp_motion_", "turn_nosewheel_fast", "push_at_speed_fast"))]
     tug_names = "tug_run tug_set_pos tug_set_steering tug_lift_wall_off tug_is_stopped".split()

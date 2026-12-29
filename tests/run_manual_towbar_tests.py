@@ -12,17 +12,31 @@ from trace_source import without_trace
 from p5_product_projection import reverse_p5
 from manual_towbar_source import without_manual_towbar
 from plan_retention_source import without_plan_retention
+from standstill_source import without_standstill
 
 repo = Path(__file__).resolve().parents[1]
-source = without_trace(reverse_p5("bp.c", (repo / "src/bp.c").read_text()))
-base = subprocess.check_output(["git", "show", "c06e2e53728e3841959f8f3d66907cd9a7b12725:src/bp.c"], cwd=repo, text=True)
+# Upstream immediately before PR #91, including the airport-cache merge.
+baseline = "c06e2e53728e3841959f8f3d66907cd9a7b12725"
+live = reverse_p5("bp.c", (repo / "src/bp.c").read_text())
+source = without_trace(live)
+pre_hold = without_trace(without_standstill("bp.c", live))
+base = subprocess.check_output(["git", "show", f"{baseline}:src/bp.c"], cwd=repo, text=True)
 for path in ("src/bp.c", "src/towbar_kinematics.h"):
-    original = subprocess.check_output(["git", "show", f"c06e2e53728e3841959f8f3d66907cd9a7b12725:{path}"], cwd=repo, text=True)
-    current = without_plan_retention(path, reverse_p5(path, (repo / path).read_text()))
+    # Check the new projection against the exact parent of PR #95.
+    before_hold = subprocess.check_output(
+        ["git", "show", f"521f3831667febef37a3adff3d4454526e00e2ae:{path}"],
+        cwd=repo, text=True)
+    projected = reverse_p5(path, (repo / path).read_text())
+    assert without_trace(without_standstill(path, projected)) == \
+        without_trace(before_hold), path
+    original = subprocess.check_output(["git", "show", f"{baseline}:{path}"], cwd=repo, text=True)
+    # #90 (plan retention) was applied after #91, so it is undone first.
+    current = without_plan_retention(path, projected)
     assert without_manual_towbar(path, current) == original, path
 for name in ("pbrake_is_set", "brakes_set", "motion_factor",
              "towbar_limit_speed", "pb_step_stopping", "motion_prepare_frame"):
     assert fixture.function(source, name) == fixture.function(without_trace(base), name), name
+assert fixture.function(pre_hold, "push_at_speed") == fixture.function(without_trace(base), "push_at_speed")
 force = fixture.function(source, "push_at_speed")
 start = force.index("/* BP_TOWBAR_BEGIN */\n    /* towbar_update runs")
 end = force.index("    bp_telem.command_active", start)

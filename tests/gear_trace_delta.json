@@ -1,0 +1,68 @@
+{
+  "bp.c": [
+    [
+      "",
+      "static int\ntrace_read_gear_contact(bp_trace_gear_source_t source, int *contact)\n{\n    int count = dr_getvi(&drs.gear_on_ground, contact, bp.acf.nw_i, 1);\n    bp_trace_gear_contact(source, count, contact);\n    return count;\n}\n\nstatic void\ntrace_gear_snapshot(bp_trace_observation_t *o)\n{\n    int contacts[BP_TRACE_GEAR_SLOTS];\n    int n = dr_getvi(&drs.gear_on_ground, contacts, 0, BP_TRACE_GEAR_SLOTS);\n    for (int i = 0; i < n && i < BP_TRACE_GEAR_SLOTS; ++i)\n        o->gear_on_ground[i] = contacts[i];\n    const int nw = bp.acf.nw_i;\n    if (nw < 0 || nw >= BP_TRACE_GEAR_SLOTS)\n        return;\n    o->nose_gear_index = nw;\n    float value;\n    if (dr_getvf32(&drs.leg_len, &value, nw, 1) == 1)\n        o->nose_gear_leg_m = value;\n    static dr_t deflection, load;\n    if (dr_find(&deflection, \"sim/flightmodel2/gear/tire_vertical_deflection_mtr\") &&\n        dr_getvf32(&deflection, &value, nw, 1) == 1)\n        o->nose_gear_deflection_m = value;\n    if (dr_find(&load, \"sim/flightmodel2/gear/tire_vertical_force_n_mtr\") &&\n        dr_getvf32(&load, &value, nw, 1) == 1)\n        o->nose_gear_vertical_force_n = value;\n}\n\n"
+    ],
+    [
+      "",
+      "    trace_gear_snapshot(o);\n"
+    ],
+    [
+      "    if (dr_getvi(&drs.gear_on_ground, &contact, bp.acf.nw_i, 1) != 1)\n",
+      "    if (trace_read_gear_contact(BP_TRACE_GEAR_FORCE, &contact) != 1)\n"
+    ],
+    [
+      "",
+      "    if (bp_trace_enabled()) {\n        bp_trace_observation_t *o = bp_trace_observation();\n        o->own_pitch_moment = fz * bp.acf.nw_len + weight * bp.acf.nw_z;\n        o->tug_weight_force_n = weight;\n    }\n"
+    ],
+    [
+      "            dr_getvi(&drs.gear_on_ground, &contact, bp.acf.nw_i, 1) != 1 ||\n",
+      "            trace_read_gear_contact(BP_TRACE_GEAR_TOWBAR, &contact) != 1 ||\n"
+    ],
+    [
+      "        VERIFY3S(dr_getvi(&drs.gear_on_ground, &on_gnd, bp.acf.nw_i,\n                          1), ==, 1);\n",
+      "        VERIFY3S(trace_read_gear_contact(BP_TRACE_GEAR_FORCE, &on_gnd), ==, 1);\n"
+    ],
+    [
+      "",
+      "/* BP_TRACE_BEGIN */\n    if (bp_trace_enabled()) {\n        bp_trace_observation_t *o = bp_trace_observation();\n        o->own_pitch_moment = Fz * bp.acf.nw_len + bp.tug_weight_force * bp.acf.nw_z;\n        o->tug_weight_force_n = bp.tug_weight_force;\n    }\n/* BP_TRACE_END */\n"
+    ],
+    [
+      "        if (dr_getvi(&drs.gear_on_ground, &contact, bp.acf.nw_i, 1) != 1 ||\n",
+      "        if (trace_read_gear_contact(BP_TRACE_GEAR_GUARD, &contact) != 1 ||\n"
+    ]
+  ],
+  "trace.cpp": [
+    [
+      "    std::fprintf(fp, \"# bpb_trace_schema,1\\n# plugin_version,\"); text(fp, s.version);\n",
+      "    std::fprintf(fp, \"# bpb_trace_schema,2\\n# plugin_version,\"); text(fp, s.version);\n"
+    ],
+    [
+      "    std::fprintf(fp, \",step_name,segment_type,motion_fault_reason\\n\");\n",
+      "    std::fprintf(fp, \",step_name,segment_type,motion_fault_reason,nose_gear_index\");\n    for (unsigned i = 0; i < BP_TRACE_GEAR_SLOTS; ++i)\n        std::fprintf(fp, \",gear_on_ground_%u\", i);\n    std::fprintf(fp, \",nose_gear_leg_m,nose_gear_deflection_m,nose_gear_vertical_force_n\"\n        \",own_pitch_moment_nm,tug_weight_force_n\");\n    static const char *const names[] = {\"guard\", \"towbar\", \"force\"};\n    static_assert(sizeof(names) / sizeof(*names) == BP_TRACE_GEAR_SOURCES,\n        \"Gear contact columns must match the source enum\");\n    for (const char *name : names)\n        std::fprintf(fp, \",%s_contact_reads,%s_contact_missing,%s_contact\",\n            name, name, name);\n    std::fputc('\\n', fp);\n"
+    ],
+    [
+      "",
+      "        number(fp, s.observation.nose_gear_index);\n        for (double contact : s.observation.gear_on_ground) number(fp, contact);\n        number(fp, s.observation.nose_gear_leg_m);\n        number(fp, s.observation.nose_gear_deflection_m);\n        number(fp, s.observation.nose_gear_vertical_force_n);\n        number(fp, s.observation.own_pitch_moment);\n        number(fp, s.observation.tug_weight_force_n);\n        for (const auto &read : s.observation.gear_read) {\n            number(fp, read.reads);\n            number(fp, read.missing);\n            number(fp, read.contact);\n        }\n"
+    ],
+    [
+      "",
+      "    observation.nose_gear_index = observation.nose_gear_leg_m = NAN;\n    observation.nose_gear_deflection_m = observation.nose_gear_vertical_force_n = NAN;\n    observation.own_pitch_moment = observation.tug_weight_force_n = NAN;\n    for (double &v : observation.gear_on_ground) v = NAN;\n    for (auto &read : observation.gear_read) read.contact = NAN;\n}\n\nvoid bp_trace_gear_contact(bp_trace_gear_source_t source, int count, const int *value)\n{\n    if (!frame_open || static_cast<unsigned>(source) >= BP_TRACE_GEAR_SOURCES) return;\n    auto &read = observation.gear_read[source];\n    ++read.reads;\n    if (count != 1 || value == nullptr) {\n        ++read.missing;\n        return;\n    }\n    // Keep the first loss even if a later read in this frame sees contact again.\n    if (!std::isfinite(read.contact) || read.contact == 1)\n        read.contact = *value;\n"
+    ]
+  ],
+  "trace.h": [
+    [
+      "",
+      "enum { BP_TRACE_GEAR_SLOTS = 10 };\ntypedef enum {\n    BP_TRACE_GEAR_GUARD, BP_TRACE_GEAR_TOWBAR, BP_TRACE_GEAR_FORCE,\n    BP_TRACE_GEAR_SOURCES\n} bp_trace_gear_source_t;\n\ntypedef struct {\n    unsigned reads, missing;\n    double contact;\n} bp_trace_gear_read_t;\n\n"
+    ],
+    [
+      "",
+      "    double nose_gear_index, gear_on_ground[BP_TRACE_GEAR_SLOTS];\n    double nose_gear_leg_m, nose_gear_deflection_m, nose_gear_vertical_force_n;\n    double own_pitch_moment, tug_weight_force_n;\n    bp_trace_gear_read_t gear_read[BP_TRACE_GEAR_SOURCES];\n"
+    ],
+    [
+      "",
+      "void bp_trace_gear_contact(bp_trace_gear_source_t source, int count,\n    const int *value);\n"
+    ]
+  ]
+}

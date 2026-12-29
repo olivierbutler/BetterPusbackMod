@@ -20,6 +20,7 @@ static tug_t tug = {&info, {.attached = true}};
 static struct { tug_t *tug; } bp_ls = {&tug};
 static struct {
     int step;
+    bool_t last_seg_is_back;
     vehicle_t veh;
     vehicle_pos_t cur_pos;
     double d_t, motion_integral, motion_brake_force, last_force,
@@ -35,6 +36,13 @@ int main(void)
     bp.d_t = 1.0 / 120;
     bp.step = PB_STEP_PUSHING;
     motion_reset();
+    const seg_t last = {.type = SEG_TYPE_STRAIGHT, .backward = B_TRUE};
+    bp.last_seg_is_back = B_TRUE;
+    bp.cur_pos.spd = -0.19;
+    assert(!motion_terminal_crawl_entry(&last, 2));
+    info.lift_type = LIFT_GRAB;
+    assert(motion_terminal_crawl_entry(&last, 2));
+    info.lift_type = LIFT_TOWBAR;
     tug.bar.a = BP_BAR_RAD(58.1);
     bp.cur_pos.spd = -1.83;
     bp.motion_integral = -.3;

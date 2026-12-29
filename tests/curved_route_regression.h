@@ -70,6 +70,10 @@ static curved_result_t curved_route_trip(const struct curved_route_case *r, doub
         if (motion.fault) fprintf(stderr, "%s %.1fx cadence %d at %.2fs: %s\n",
             r->gate, f, cadence, bp.cur_t-start, motion.fault);
         assert(!motion.fault);
+#if STEERING_FIXED
+        if (!r->turn_first || f != 2)
+            assert(!motion.terminal_crawl);
+#endif
 #endif
         assert(bp.cur_t-start < 180);
         if (!list_count(&bp.segs) && bp.step == PB_STEP_STOPPING && op_complete &&

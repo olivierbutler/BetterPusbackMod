@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = "4f5b06b8b798541c6d73b691bf64936b5d2df59d"
+PIN = "cb3f3bfa7c3b9f8e274b74a2f1e16789600206ff"
 PROJECTIONS = json.loads(
     (Path(__file__).with_suffix(".json")).read_text(encoding="utf-8"))
 CONTRIBUTOR_NOTICE = "\n/* P5 include/diagnostic adaptation by wahltho (2026). */\n"

@@ -739,6 +739,7 @@ const char *bp_hint_status_str = NULL;
  * STOPPING itself (also reachable from manual and pre-motion Soft Stop). */
 static struct {
     bool_t armed, stop_requested, fault_handoff, alignment_done, reanchor;
+    bool_t terminal_crawl;
     const char *fault;
     double previous_tug_speed;
     double progress_t;
@@ -796,6 +797,7 @@ bp_motion_fault_reason(void)
 static void
 motion_fault(const char *reason)
 {
+    motion.terminal_crawl = B_FALSE;
     if (!motion.fault) {
         motion.fault = reason;
         logMsg(BP_WARN_LOG "%s", reason);
@@ -1467,6 +1469,37 @@ telemetry_stop(void)
 }
 
 /* BP_TRACE_BEGIN */
+static int
+trace_read_gear_contact(bp_trace_gear_source_t source, int *contact)
+{
+    int count = dr_getvi(&drs.gear_on_ground, contact, bp.acf.nw_i, 1);
+    bp_trace_gear_contact(source, count, contact);
+    return count;
+}
+
+static void
+trace_gear_snapshot(bp_trace_observation_t *o)
+{
+    int contacts[BP_TRACE_GEAR_SLOTS];
+    int n = dr_getvi(&drs.gear_on_ground, contacts, 0, BP_TRACE_GEAR_SLOTS);
+    for (int i = 0; i < n && i < BP_TRACE_GEAR_SLOTS; ++i)
+        o->gear_on_ground[i] = contacts[i];
+    const int nw = bp.acf.nw_i;
+    if (nw < 0 || nw >= BP_TRACE_GEAR_SLOTS)
+        return;
+    o->nose_gear_index = nw;
+    float value;
+    if (dr_getvf32(&drs.leg_len, &value, nw, 1) == 1)
+        o->nose_gear_leg_m = value;
+    static dr_t deflection, load;
+    if (dr_find(&deflection, "sim/flightmodel2/gear/tire_vertical_deflection_mtr") &&
+        dr_getvf32(&deflection, &value, nw, 1) == 1)
+        o->nose_gear_deflection_m = value;
+    if (dr_find(&load, "sim/flightmodel2/gear/tire_vertical_force_n_mtr") &&
+        dr_getvf32(&load, &value, nw, 1) == 1)
+        o->nose_gear_vertical_force_n = value;
+}
+
 static void
 trace_begin_frame(void)
 {
@@ -1474,6 +1507,7 @@ trace_begin_frame(void)
     if (!bp_trace_enabled())
         return;
     bp_trace_observation_t *o = bp_trace_observation();
+    trace_gear_snapshot(o);
     static dr_t p, q, r;
     static bool_t found;
     if (!found)
@@ -2575,7 +2609,7 @@ push_at_speed_fast(double raw_target, double target, double max_accel,
         bp.motion_brake_force, &cmd))
         goto invalid;
 
-    if (dr_getvi(&drs.gear_on_ground, &contact, bp.acf.nw_i, 1) != 1)
+    if (trace_read_gear_contact(BP_TRACE_GEAR_FORCE, &contact) != 1)
         goto invalid;
     if (contact != 1) {
         double tug_weight = MASS2GFORCE(bp_ls.tug->info->mass);
@@ -2608,6 +2642,11 @@ push_at_speed_fast(double raw_target, double target, double max_accel,
     dr_setf(&drs.rot_force_M, pitch);
 /* BP_TRACE_BEGIN */
     bp_trace_force(-fz, -fx * bp.acf.nw_z);
+    if (bp_trace_enabled()) {
+        bp_trace_observation_t *o = bp_trace_observation();
+        o->own_pitch_moment = fz * bp.acf.nw_len + weight * bp.acf.nw_z;
+        o->tug_weight_force_n = weight;
+    }
 /* BP_TRACE_END */
     bp.tug_weight_force = weight;
     bp.last_force = *applied = cmd.force;
@@ -2642,7 +2681,7 @@ push_at_speed(double targ_speed, double max_accel, bool_t allow_snd_ctl,
             bp.d_t > 0.1 || !isfinite(bp.d_pos.spd) ||
             !isfinite(bp.d_pos.hdg) || !isfinite(bp.d_pos.pos.x) ||
             !isfinite(bp.d_pos.pos.y) ||
-            dr_getvi(&drs.gear_on_ground, &contact, bp.acf.nw_i, 1) != 1 ||
+            trace_read_gear_contact(BP_TRACE_GEAR_TOWBAR, &contact) != 1 ||
             contact != 1) {
             bp.last_force = bp.motion_integral = 0;
             bp.tug_weight_force = 0;
@@ -2825,8 +2864,7 @@ push_at_speed(double targ_speed, double max_accel, bool_t allow_snd_ctl,
     nose_down_moment = dr_getf(&drs.rot_force_M) + Fz * bp.acf.nw_len;
     if (bp_xp_ver >= 11000) {
         int on_gnd;
-        VERIFY3S(dr_getvi(&drs.gear_on_ground, &on_gnd, bp.acf.nw_i,
-                          1), ==, 1);
+        VERIFY3S(trace_read_gear_contact(BP_TRACE_GEAR_FORCE, &on_gnd), ==, 1);
         if (on_gnd != 1) {
             bp.tug_weight_force +=
                     MASS2GFORCE(bp_ls.tug->info->mass) * bp.d_t;
@@ -2846,6 +2884,13 @@ push_at_speed(double targ_speed, double max_accel, bool_t allow_snd_ctl,
         }
     }
     dr_setf(&drs.rot_force_M, nose_down_moment);
+/* BP_TRACE_BEGIN */
+    if (bp_trace_enabled()) {
+        bp_trace_observation_t *o = bp_trace_observation();
+        o->own_pitch_moment = Fz * bp.acf.nw_len + bp.tug_weight_force * bp.acf.nw_z;
+        o->tug_weight_force_n = bp.tug_weight_force;
+    }
+/* BP_TRACE_END */
 
     /* Don't overstep the force limits for this aircraft */
     force = MIN(force_lim, force);
@@ -3613,6 +3658,7 @@ bp_stop(void) {
     bp.pause_hold = B_FALSE;
 
     /* prevent trying to reach segment end hdg and apply correct back */
+    motion.terminal_crawl = B_FALSE;
     bp.last_hdg = NAN;
     seg = motion_factor() > 1 ? list_head(&bp.segs) : list_tail(&bp.segs);
 /* BP_TOWBAR_BEGIN */
@@ -5076,6 +5122,21 @@ pb_step_waiting_for_doors(void) {
     bp.step_start_t = bp.cur_t;
 }
 
+static bool_t
+motion_terminal_crawl_entry(const seg_t *last, double factor)
+{
+    if (factor != 2 || bp_xp_ver < 11000 || last == NULL ||
+        last->type != SEG_TYPE_STRAIGHT || last->backward != bp.last_seg_is_back)
+        return B_FALSE;
+/* BP_TOWBAR_BEGIN */
+    if (is_towbar())
+        return B_FALSE;
+/* BP_TOWBAR_END */
+    const double speed = last->backward ? -bp.cur_pos.spd : bp.cur_pos.spd;
+    return speed >= SPEED_COMPLETE_THRESH &&
+        speed <= factor * CRAWL_SPEED(bp_xp_ver, &bp.veh);
+}
+
 static void
 pb_step_pushing(void) {
     bool_t route_active;
@@ -5089,7 +5150,7 @@ pb_step_pushing(void) {
             push_at_speed(0, bp.veh.max_accel, B_TRUE, B_TRUE);
             return;
         }
-        if (dr_getvi(&drs.gear_on_ground, &contact, bp.acf.nw_i, 1) != 1 ||
+        if (trace_read_gear_contact(BP_TRACE_GEAR_GUARD, &contact) != 1 ||
             contact != 1) {
             push_at_speed(0, bp.veh.max_accel, B_TRUE, B_TRUE);
             return;
@@ -5148,7 +5209,11 @@ pb_step_pushing(void) {
 
     if (!slave_mode) {
         dr_seti(&drs.override_steer, 1);
+        /* Route consumption can free the tail. Only keep the decision. */
+        const bool_t terminal_crawl = !push_manual.active && !push_manual.requested &&
+            motion_terminal_crawl_entry(list_tail(&bp.segs), motion_factor());
         if (!bp_run_push(B_FALSE) && !motion.fault) {
+            motion.terminal_crawl = terminal_crawl;
             bp.step++;
             bp.step_start_t = bp.cur_t;
             op_complete = B_TRUE;
@@ -5170,6 +5235,11 @@ stopping_alignment(const vehicle_pos_t *pose, double steer, double factor)
     double speed = bp.last_seg_is_back ? -MIN_SPEED_XP10 : MIN_SPEED_XP10;
     if (factor > 1) {
         speed *= factor;
+        /* Do not accelerate back to 1.2 m/s just to center the steering. */
+        if (factor == 2 && motion.terminal_crawl && isnan(bp.last_hdg) && steer == 0) {
+            const double alignment_speed_mps = 0.25;
+            speed = copysign(alignment_speed_mps, speed);
+        }
         motion_progress(pose, speed);
         if (motion.fault) {
             push_at_speed(0, bp.veh.max_accel, B_FALSE, B_TRUE);
@@ -5270,6 +5340,7 @@ pb_step_stopping(void) {
     } else {
         if (factor > 1) {
             motion.alignment_done = B_TRUE;
+            motion.terminal_crawl = B_FALSE;
             motion.armed = B_FALSE;
             motion.previous_tug_speed = NAN;
             bp.motion_integral = 0;
