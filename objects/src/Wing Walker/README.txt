@@ -4,42 +4,47 @@ Wing Walker Source
 The original Jungle Jim FBX and textures are retained under original/.
 Attribution and license details are in ../../wing_walker/ATTRIBUTION.txt.
 
-The runtime OBJ8 and texture atlases were generated with Blender 5.1.2:
+Build with Blender 5.1.2 from this directory:
 
-  blender --background --factory-startup --python build_wing_walker.py -- \
+  /Applications/Blender.app/Contents/MacOS/Blender --background \
+    --factory-startup --python-exit-code 1 --python build_wing_walker.py -- \
     "original/source/Construction worker black hammer2.fbx" \
-    "../../wing_walker"
+    /tmp/wing-output /tmp/wing-preview
 
-The generator and airport_uniform.py create the airport employee variant:
-- No hat: the original hard hat, including its brim, is deleted. A new scalp
-  with short hair replaces it; blue corded earplugs remain visible.
-- A lime safety vest with silver bands, navy short-sleeved shirt and trousers.
-- New skinned bare arms and wrists, with separate palms, four curled fingers
-  and opposing thumbs gripping black handles on the marshalling wands.
-- STOP: forearms cross above the head, with depth separation at the crossing.
-- STANDBY: both orange wands point outward and down at exactly 45 degrees.
-- CLEAR: the existing raised green wand and final-clear light are retained.
+The first output path receives wing_walker.obj and the two 2048x1024 atlases.
+The optional second output path receives PNG previews and the packed editable
+airport-wing-walker.blend. No external model or Python packages are needed.
 
-An optional third path writes front/detail preview PNGs and a packed editable
-airport-wing-walker.blend. The blend opens in standby with held pose keys at
-frames 1 (stop), 40 (standby) and 80 (clear). Each pose has matching grips and
-wands, including the upright green clear wand at frame 80. The materials
-include the night texture for rendered previews. The runtime generator
-independently bakes these three held poses. Python and NumPy bundled with Blender
-are sufficient; no additional model downloads are required.
+The FBX rest skeleton supplies joint pivots and arm targets. airport_uniform.py
+retains the airport employee's bare head, earplugs, lime vest, silver bands,
+navy clothing and individual fingers. The generator cuts and caps the moving
+segments, fits rounded sleeves and exports a single OBJ8 joint hierarchy.
+The hammer, original motion and extra held-pose meshes are not exported.
+The lit atlas illuminates the vest, strips and tubes, not the skin or handles.
 
-Runtime: 9,199 triangles per held pose, three pose ranges, a 2048x1024 diffuse
-atlas and matching lit atlas. Identical vertex/normal/UV records are shared.
-The standing worker is about 1.83 m tall. Orange and green wand tubes emit
-light through the lit atlas. The vest fabric is softly lit yellow-green and
-its silver strips are brighter on both front and rear. Skin, navy clothing,
-ID badge and black wand handles do not self-illuminate.
+Instance datarefs, in order (prefix bp/anim/wing_walker_):
 
-The existing bp/anim/wing_walker_signal values are unchanged: 0 hidden,
-1 stop, 2 standby, 3 clear. X-Plane switches held poses, as before; this OBJ
-does not add smooth arm transitions to the plugin.
+  signal   0 hidden, 1 STOP, 2 STANDBY or departure, 3 CLEAR
+  gesture  0 STOP, 1 STANDBY, 2 CLEAR, 3 lowered walking pose,
+           3.5 STANDBY and 4 STOP on the entrance path (no CLEAR)
+  turn    -1..0 left, 0..1 right, neutral at -1, 0 and 1
+  stride   0..1, neutral double support at both endpoints
+  gaze     -35..35 degrees, positive to the worker's right, head only
 
-Validate from the repository root with:
-  python tests/wing_walker_asset_test.py
+Gesture interpolates the local arm and wrist rotations. STOP crosses the
+forearms with depth separation; STANDBY points both tubes down at 45 degrees.
+CLEAR raises the right wand vertically. Signal alone switches its tube color
+and halo. Both grips move with the hands. Use gesture 3 for turn and stride,
+one at a time; the other motion input stays at zero.
 
-Rendered previews and asset checks do not replace an in-simulator check.
+Forward is OBJ -Z, as confirmed by the shoe toes. The instance supplies the
+heading and 1.20 m of forward travel per stride cycle. The planted foot
+moves toward +Z in the moving frame. There is no horizontal root travel in
+the OBJ. The preview adds travel in Blender only. Frames 1, 40 and 80 show
+STOP, STANDBY and CLEAR, followed by lowering, a right turn step sequence
+and one walking cycle (frames 160..200). The night preview displays the
+lit atlas alone. The X-Plane halo is an OBJ light, not a Blender lamp.
+
+The generated OBJ has 9,416 visible triangles, including one right tube
+variant. Compare two independent exports before replacing the runtime file.
+The preview and offline geometry checks do not replace simulator acceptance.

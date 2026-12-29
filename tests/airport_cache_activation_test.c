@@ -83,6 +83,11 @@ static struct bp_airport_catalog catalog;
 
 static bool_t bp_priv_enable(void), bp_priv_activate(void);
 static void bp_priv_disable(void);
+static struct { void *wing_walker; } bp_ls;
+static void wing_walker_cancel_departure(void) {}
+static void wing_walker_free(void *walker) { assert(walker == NULL); }
+#define XPLM_MSG_PLANE_CRASHED 101
+#define XPLM_MSG_SCENERY_LOADED 104
 static float airport_cache_poll(float, float, int, void *);
 
 static size_t fixture_strlcpy(char *dst, const char *src, size_t n)

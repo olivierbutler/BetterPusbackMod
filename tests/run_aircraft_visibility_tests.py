@@ -7,10 +7,11 @@ import subprocess
 import tempfile
 
 from run_pushback_speed_tests import function
+from wing_walker_source import without_wing_walker
 
 repo = Path(__file__).resolve().parents[1]
 lib = repo.parent / 'libacfutils'
-source = (repo / 'src/bp.c').read_text()
+source = without_wing_walker("bp.c", (repo / 'src/bp.c').read_text())
 header = (repo / 'src/bp.h').read_text()
 helpers = (lib / 'src/helpers.c').read_text()
 parser = (lib / 'src/acfutils/parser_funcs.h').read_text()

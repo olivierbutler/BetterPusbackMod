@@ -74,6 +74,7 @@
 #include "ground_ops_ui.h"
 #include "handling_timing.h"
 #include "msg.h"
+#include "plugin_exclusion.h"
 #include "post_push_automation.h"
 #include "telemetry.h"
 /* BP_TRACE_BEGIN */
@@ -3497,9 +3498,25 @@ draw_tugs(void) {
 
     tug_draw(bp_ls.tug, bp.cur_t);
     if (bp_ls.wing_walker != NULL) {
+        const tug_t *tug = bp_ls.tug;
+        const bool observe = !slave_mode && !bp.reconnect &&
+            !push_manual.active && !push_manual.requested &&
+            !emergency_tow_is_active() && !bp_coupling_active() &&
+            !tug->info->drive_debug && !tug->info->quick_debug &&
+            !tug->info->anim_debug && !motion.fault && !motion.stop_requested &&
+            !nw_status.end_requested &&
+            !bp.awaiting_plan && !bp_cam_is_running() &&
+            (plan_complete || bp.step == PB_STEP_STOPPING || bp.step == PB_STEP_STOPPED) &&
+            list_head(&tug->segs) == NULL;
+        const wing_walker_scene_t scene = {
+            .route = &bp.segs, .outline = bp_ls.outline, .tug = tug,
+            .fixed_offset = bp.veh.use_rear_pos ? bp.veh.fixed_z_off : 0,
+            .nosewheel_forward = -bp.acf.nw_z, .tire_radius = bp.acf.tirrad,
+            .max_speed = bp.veh.max_rev_spd * MAX(1, bp.automatic_push_speed_factor)
+        };
         wing_walker_update(bp_ls.wing_walker, bp.cur_pos.pos,
             bp.cur_pos.hdg, aircraft_nose_forward_offset(), bp.step,
-            bp.reconnect);
+            bp.reconnect, observe ? &scene : NULL);
     }
 }
 
@@ -3597,6 +3614,7 @@ bp_start(void) {
         return (B_FALSE);
     }
 
+    wing_walker_cancel_departure();
     bp.automatic_push_speed_factor = bp_pushback_speed_factor();
     bp_gather();
     bp.last_pos = bp.cur_pos;
@@ -3717,6 +3735,7 @@ bp_stop(void) {
 
 void
 bp_fini(void) {
+    wing_walker_cancel_departure();
     idle_aircraft.path[0] = '\0';
     if (bp_started && (nw_status.reason == BP_NW_NONE ||
         nw_status.reason == BP_NW_SOFT_END))
@@ -6550,6 +6569,7 @@ pb_step_clear_signal(void) {
     tug_set_clear_signal(B_FALSE, B_FALSE);
     bp.step++;
     bp.step_start_t = bp.cur_t;
+    wing_walker_depart(&bp_ls.wing_walker, bp_ls.tug, tug_clear_is_right());
 }
 
 /*
@@ -6844,6 +6864,7 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
                               "\"toggle nosewheel steering\"."));
             msg_stop();
             nw_fault(BP_NW_CONTROLLER_FAILURE);
+            wing_walker_cancel_departure();
             bp_complete();
             return (0);
         }
@@ -7219,8 +7240,11 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
             break;
         case PB_STEP_DRIVING_AWAY:
             bp_hint_status_str = _("Driving the tug away back to his station");
-            if (tug_is_stopped(bp_ls.tug) ||
+            const bool_t returned = tug_is_stopped(bp_ls.tug);
+            if (returned ||
                 bp.cur_t - bp.step_start_t > MAX_DRIVING_AWAY_DELAY) {
+                if (!returned)
+                    wing_walker_cancel_departure();
                 bp_complete();
                 bp_hint_status_str = NULL;
 
@@ -7264,6 +7288,10 @@ void acf_plg_debut(void)
         acf_tracker_plg_exclude.plg_id = -1;
         if (conf_get_str_per_acf((char *)"plg_acf_to_exclude",
             (char **)&plg_to_exclude)) {
+            if (bp_plugin_exclusion_protected(plg_to_exclude)) {
+                logMsg(BP_INFO_LOG "Ignoring saved xPilot aircraft exclusion");
+                return;
+            }
             acf_tracker_plg_exclude.plg_id =
                 XPLMFindPluginBySignature(plg_to_exclude);
         } else {
