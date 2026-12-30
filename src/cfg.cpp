@@ -1838,12 +1838,7 @@ void SettingsWindow::buildPreferencesContent() {
       const float badgeOffsetY =
           (mImGeeBadgeH > 0.0f) ? std::floor((textH - mImGeeBadgeH) * 0.5f) : -2.0f;
       ImGui::SetCursorPos(ImVec2(rightX, bottomRowY + badgeOffsetY));
-      {
-        // Render the attribution pill in the Standard Typography Pack's Regular face (Roboto)
-        // rather than DejaVuSans so it matches X-RAAS2 and other ImGee plugins pixel-for-pixel.
-        ImGui::ScopedFontRole badgeFont(ImGui::ImFontRole::Regular);
-        ImGui::ImGeeBadge("##bpb_imgee_badge");
-      }
+      ImGui::ImGeeBadge("##bpb_imgee_badge");
       const ImVec2 bsz = ImGui::GetItemRectSize();
       mImGeeBadgeW = bsz.x;
       mImGeeBadgeH = bsz.y;
