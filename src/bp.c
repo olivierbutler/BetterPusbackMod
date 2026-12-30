@@ -75,6 +75,7 @@
 #include "ground_ops_ui.h"
 #include "handling_timing.h"
 #include "msg.h"
+#include "plugin_exclusion.h"
 #include "post_push_automation.h"
 #include "telemetry.h"
 /* BP_TRACE_BEGIN */
@@ -85,6 +86,9 @@
 /* BP_TOWBAR_BEGIN */
 #include "towbar_route.h"
 #include "towbar_speed.h"
+/* BP_BAR_FINISH_BEGIN */
+#include "towbar_finish.h"
+/* BP_BAR_FINISH_END */
 /* BP_TOWBAR_END */
 
 #define    MIN_XPLANE_VERSION    11550    /* X-Plane 11.55 */
@@ -747,6 +751,10 @@ static struct {
     motion_envelope_watch_t envelope_watch;
 /* BP_TOWBAR_BEGIN */
     bp_bar_speed_t bar_speed;
+/* BP_BAR_FINISH_BEGIN */
+    bp_bar_finish_t finish;
+    motion_envelope_watch_t finish_watch;
+/* BP_BAR_FINISH_END */
 /* BP_TOWBAR_END */
 } motion;
 
@@ -769,6 +777,9 @@ motion_disarm_watch(void)
     bp.motion_brake_force = NAN;
 /* BP_TOWBAR_BEGIN */
     motion.bar_speed = (bp_bar_speed_t){0};
+/* BP_BAR_FINISH_BEGIN */
+    motion.finish_watch = (motion_envelope_watch_t){0};
+/* BP_BAR_FINISH_END */
 /* BP_TOWBAR_END */
 }
 
@@ -2317,6 +2328,19 @@ towbar_update(vect2_t pos, double hdg, bool_t pos_only)
         } else {
             s->hold = (bp_bar_hold_t){0};
         }
+/* BP_BAR_FINISH_BEGIN */
+        /* Cancel tractor yaw from this frame's observed pin velocity.
+         * The request from the preceding frame cannot predict pin slip. */
+        if (((bp.step == PB_STEP_PUSHING && motion.finish.neutral) ||
+            (bp.step == PB_STEP_STOPPING && motion.finish.finished)) &&
+            !push_manual.active && !push_manual.requested && !slave_mode &&
+            !motion.reanchor && !motion.fault && v <= -.005) {
+            double span = bp_bar_span(&tug->info->bar, s->pitch);
+            double rate = (v * tan(s->b) - lateral) / span;
+            s->request = s->a + (rate - BP_BAR_RAD(bp.d_pos.hdg) / bp.d_t) /
+                (.65 * fabs(v));
+        }
+/* BP_BAR_FINISH_END */
         if (moving && !motion.reanchor && !motion.fault &&
             !bp_bar_advance_observed(s, bp_bar_span(&tug->info->bar, s->pitch),
                 tug->info->rear_z - tug->info->bar.hitch_z,
@@ -2830,6 +2854,14 @@ push_at_speed(double targ_speed, double max_accel, bool_t allow_snd_ctl,
             force -= force_incr;
     }
 
+/* BP_BAR_FINISH_BEGIN */
+    if (motion.finish.braking && (bp.step == PB_STEP_PUSHING ||
+        (bp.step == PB_STEP_STOPPING && motion.finish.finished)) &&
+        factor == 1 && isfinite(bp.motion_brake_force) && !motion.fault &&
+        !push_manual.active && targ_speed == 0)
+        force = bp.last_force + bp_bar_clamp(bp.motion_brake_force -
+            bp.last_force, -force_incr, force_incr);
+/* BP_BAR_FINISH_END */
     /*
      * Calculate the vector components of our force on the aircraft
      * to correctly apply angular momentum forces below.
@@ -3467,9 +3499,25 @@ draw_tugs(void) {
 
     tug_draw(bp_ls.tug, bp.cur_t);
     if (bp_ls.wing_walker != NULL) {
+        const tug_t *tug = bp_ls.tug;
+        const bool observe = !slave_mode && !bp.reconnect &&
+            !push_manual.active && !push_manual.requested &&
+            !emergency_tow_is_active() && !bp_coupling_active() &&
+            !tug->info->drive_debug && !tug->info->quick_debug &&
+            !tug->info->anim_debug && !motion.fault && !motion.stop_requested &&
+            !nw_status.end_requested &&
+            !bp.awaiting_plan && !bp_cam_is_running() &&
+            (plan_complete || bp.step == PB_STEP_STOPPING || bp.step == PB_STEP_STOPPED) &&
+            list_head(&tug->segs) == NULL;
+        const wing_walker_scene_t scene = {
+            .route = &bp.segs, .outline = bp_ls.outline, .tug = tug,
+            .fixed_offset = bp.veh.use_rear_pos ? bp.veh.fixed_z_off : 0,
+            .nosewheel_forward = -bp.acf.nw_z, .tire_radius = bp.acf.tirrad,
+            .max_speed = bp.veh.max_rev_spd * MAX(1, bp.automatic_push_speed_factor)
+        };
         wing_walker_update(bp_ls.wing_walker, bp.cur_pos.pos,
             bp.cur_pos.hdg, aircraft_nose_forward_offset(), bp.step,
-            bp.reconnect);
+            bp.reconnect, observe ? &scene : NULL);
     }
 }
 
@@ -3567,6 +3615,7 @@ bp_start(void) {
         return (B_FALSE);
     }
 
+    wing_walker_cancel_departure();
     bp.automatic_push_speed_factor = bp_pushback_speed_factor();
     bp_gather();
     bp.last_pos = bp.cur_pos;
@@ -3650,6 +3699,12 @@ bp_stop(void) {
         motion_pilot_interrupt() || (bp_ls.tug->bar.manual && push_manual.pause)))
         bp.stop_from_pause_hold = B_TRUE;
 /* BP_TOWBAR_END */
+/* BP_BAR_FINISH_BEGIN */
+    if (motion.finish.active || motion.finish.finished) {
+        bp.stop_from_pause_hold = B_TRUE;
+        motion.finish = (bp_bar_finish_t){0};
+    }
+/* BP_BAR_FINISH_END */
     if (bp.stop_from_pause_hold) {
         logMsg(BP_INFO_LOG "End operation confirmed from stationary pause "
             "hold; preserving zero speed through parking-brake request");
@@ -3681,6 +3736,7 @@ bp_stop(void) {
 
 void
 bp_fini(void) {
+    wing_walker_cancel_departure();
     idle_aircraft.path[0] = '\0';
     if (bp_started && (nw_status.reason == BP_NW_NONE ||
         nw_status.reason == BP_NW_SOFT_END))
@@ -3971,6 +4027,182 @@ motion_envelope(const vehicle_pos_t *pos, const seg_t *seg, double factor,
     return B_TRUE;
 }
 
+/* BP_BAR_FINISH_BEGIN */
+static vect2_t
+towbar_main_pos(void)
+{
+    return vect2_add(bp.cur_pos.pos,
+        vect2_scmul(hdg2dir(bp.cur_pos.hdg), -bp.acf.main_z));
+}
+
+static bool
+towbar_finish_aligned(void)
+{
+    const bp_bar_finish_t *s = &motion.finish;
+    const tug_t *tug = bp_ls.tug;
+    vect2_t p = towbar_main_pos();
+    return hypot(p.x - s->goal_x, p.y - s->goal_y) <= .25 &&
+        fabs(rel_hdg(bp.cur_pos.hdg, s->goal_hdg)) <= 1 &&
+        fabs(tug->cur_steer) <= TOW_COMPLETE_TUG_STEER_THRESH &&
+        fabs(BP_BAR_DEG(tug->bar.a)) <= TOW_COMPLETE_ACF_STEER_THRESH &&
+        fabs(BP_BAR_DEG(tug->bar.b)) <= 2;
+}
+
+/* A final arc needs one aircraft wheelbase plus room for both joints
+ * to unwind. Do not prepare a short arc or a different direction. */
+static double
+towbar_finish_lead(const seg_t *seg)
+{
+    const tug_t *tug = bp_ls.tug;
+    if (!seg || !seg->backward || seg->type != SEG_TYPE_TURN ||
+        !tug->bar.attached || !tug->bar.sample_valid ||
+        push_manual.requested || slave_mode ||
+        dr_geti(&drs.rwy_friction) != RWY_FRICTION_GOOD)
+        return 0;
+    double lead = bp.veh.wheelbase + 2 * (bp_bar_span(&tug->info->bar,
+        tug->bar.pitch) + tug->info->rear_z - tug->info->bar.hitch_z);
+    double arc = BP_BAR_RAD(motion_envelope_sweep(seg->start_hdg,
+        seg->end_hdg, seg->turn.right ? -1 : 1)) * seg->turn.r;
+    return seg->turn.r >= 1.8 * lead && arc >= 1.25 * lead ? lead : 0;
+}
+
+/* Reserve tractor travel before the bend and before profile takeover.
+ * The old 1x regulator measures the pin, not the rear axle. */
+static double
+towbar_finish_approach(const seg_t *seg, double speed, double factor)
+{
+    const seg_t *last = list_tail(&bp.segs);
+    if (speed >= 0 || !seg->backward || motion.finish.tried ||
+        (seg != last && (seg->type != SEG_TYPE_STRAIGHT ||
+        list_next(&bp.segs, seg) != last)) || !towbar_finish_lead(last))
+        return speed;
+    double along = vect2_dotprod(vect2_sub(last->start_pos, towbar_main_pos()),
+        hdg2dir(last->start_hdg));
+    if (seg != last && along < -bp.veh.wheelbase)
+        return speed;
+    const bp_bar_state_t *bar = &bp_ls.tug->bar;
+    double scale = along < 10 ? (factor == 1 ? .81 : .84) :
+        (factor == 1 ? .89 : .94) * cos(bar->a) * cos(bar->b);
+    return fmax(speed, -bp.veh.max_rev_spd * scale);
+}
+
+/* Return true if this frame belongs to the terminal controller. Keep the
+ * last segment in the list (including during pause) until a verified stop. */
+static bool
+towbar_finish(seg_t *seg, bool hold, double factor, const motion_envelope_t *env)
+{
+    bp_bar_finish_t *s = &motion.finish;
+    const tug_t *tug = bp_ls.tug;
+    const bp_bar_state_t *bar = &tug->bar;
+    if (s->active && (seg != list_tail(&bp.segs) || !seg->backward ||
+        seg->type != SEG_TYPE_TURN || seg->end_pos.x != s->goal_x ||
+        seg->end_pos.y != s->goal_y || seg->end_hdg != s->goal_hdg ||
+        factor != s->factor || !bar->attached || push_manual.requested))
+        goto invalid;
+    if (hold) {
+        if (!s->active)
+            return false;
+        s->observed = false;
+        push_at_speed(0, bp.veh.max_decel, B_TRUE, B_TRUE);
+        return true;
+    }
+    double lead = 0;
+    if (!s->active) {
+        if (s->tried || seg != list_tail(&bp.segs) ||
+            bp.cur_pos.spd >= -SPEED_COMPLETE_THRESH)
+            return false;
+        lead = towbar_finish_lead(seg);
+        if (!(lead > 0))
+            return false;
+    }
+    vect2_t fixed = towbar_main_pos(), dir = hdg2dir(seg->end_hdg);
+    vect2_t delta = vect2_sub(fixed, seg->end_pos);
+    bf_sample_t p = { .x = vect2_dotprod(delta, dir),
+        .y = -vect2_dotprod(delta, vect2_norm(dir, B_TRUE)),
+        .h = BP_BAR_RAD(rel_hdg(seg->end_hdg, bp.cur_pos.hdg)),
+        .a = bar->a, .b = bar->b };
+    if (!s->active) {
+        bf_geometry_t g = {bp.veh.wheelbase,
+            bp_bar_span(&tug->info->bar, bar->pitch),
+            tug->info->rear_z - tug->info->bar.hitch_z, tug->veh.wheelbase,
+            BP_BAR_RAD(fmin(80, bp.veh.max_steer)), BP_BAR_RAD(tug->veh.max_steer),
+            BP_BAR_RAD(tug->info->bar.max_yaw), seg->turn.r,
+            seg->turn.right ? 1 : -1, bp.veh.max_rev_spd, factor};
+        if (!(p.x <= lead && p.x >= .95 * lead))
+            return false;
+        double arc = motion_envelope_arc_m(seg->start_pos.x, seg->start_pos.y,
+            seg->start_hdg, seg->end_hdg, seg->turn.r, seg->turn.right,
+            true, true, fixed.x, fixed.y);
+        if (!(arc > 0 && arc < 1.25 * lead))
+            return false;
+        s->tried = true;
+        if (!bf_plan(s, &g, p))
+            return false;
+        s->goal_x = seg->end_pos.x;
+        s->goal_y = seg->end_pos.y;
+        s->goal_hdg = seg->end_hdg;
+        s->factor = factor;
+    }
+
+    bf_command_t cmd;
+    double mass = dr_getf(&drs.acf_mass);
+    if (!(isfinite(mass) && mass > 0) || !bf_follow(s, p, factor, bp.d_t,
+        -bp.cur_pos.spd, -bp.last_force / mass, &cmd) ||
+        fabs(BP_BAR_DEG(cmd.steer)) > bp.veh.max_steer)
+        goto invalid;
+    bool stopped = s->braking && fabs(bp.cur_pos.spd) < .01;
+    if (stopped && !towbar_finish_aligned())
+        goto invalid;
+
+    bp_telem.route_steer_cmd_deg = BP_BAR_DEG(cmd.steer);
+    telemetry_route_tracking(seg, &bp.cur_pos);
+    bp_telem.applied_steer_cmd_deg = BP_BAR_DEG(cmd.steer);
+    turn_nosewheel(BP_BAR_DEG(cmd.steer));
+    double speed = -cmd.speed * factor;
+    double brake = cmd.brake * mass;
+    if (factor > 1) {
+        /* Towbar steering changes the request only; the observed steering
+         * used to construct the envelope is still current. */
+        motion_envelope_t zero = *env;
+        double arc = motion_envelope_arc_m(seg->start_pos.x, seg->start_pos.y,
+            seg->start_hdg, seg->end_hdg, seg->turn.r, seg->turn.right,
+            true, true, fixed.x, fixed.y);
+        if (!motion_envelope_bound(&zero, arc, 0, MOTION_BOUND_END) ||
+            motion_envelope_monitor(&motion.finish_watch, &zero, bp.last_force,
+            bp.d_t) != MOTION_ENV_OK)
+            goto invalid;
+        motion_progress(&bp.cur_pos, speed);
+        if (motion.fault)
+            return true;
+        speed = fmax(speed, -env->allowed_mps);
+        if (env->intervene)
+            brake = env->brake_force_n;
+        motion.envelope_watch.was_intervening = env->intervene;
+        motion.envelope_watch.previous_brake_n = env->brake_force_n;
+    } else {
+        speed /= fmax(.1, cos(p.a));
+    }
+    if (isfinite(brake))
+        bp.motion_integral = 0;
+    bp.motion_brake_force = brake;
+    push_at_speed(speed, bp.veh.max_accel, B_TRUE, s->braking);
+    bp.motion_brake_force = NAN;
+    if (motion.fault || motion.reanchor || motion_pilot_interrupt() ||
+        !stopped || bp.last_force != 0)
+        return true;
+    s->finished = true;
+    s->active = s->neutral = false;
+    list_remove(&bp.segs, seg);
+    free(seg);
+    return true;
+
+invalid:
+    motion_fault("Towbar pushback stopped: invalid final alignment");
+    s->neutral = false;
+    return true;
+}
+
+/* BP_BAR_FINISH_END */
 static bool_t
 bp_run_push(bool_t hold_requested) {
     double factor = motion_factor();
@@ -4058,6 +4290,11 @@ bp_run_push(bool_t hold_requested) {
             ref_pos.spd /= factor;
             dt *= factor;
         }
+/* BP_BAR_FINISH_BEGIN */
+        if (is_towbar() && towbar_finish(seg, hold_requested, factor,
+            factor > 1 ? &env : NULL))
+            return !motion.finish.finished;
+/* BP_BAR_FINISH_END */
 /* BP_TRACE_BEGIN */
         bp_trace_route_owner(1);
 /* BP_TRACE_END */
@@ -4067,6 +4304,10 @@ bp_run_push(bool_t hold_requested) {
         bp_trace_route_owner(0);
 /* BP_TRACE_END */
         if (driving) {
+/* BP_BAR_FINISH_BEGIN */
+            if (is_towbar() && !hold_requested)
+                speed = towbar_finish_approach(seg, speed, factor);
+/* BP_BAR_FINISH_END */
             if (factor > 1) {
                 if (!isfinite(steer) || !isfinite(speed))
                     motion_invalid_sample("Fast pushback stopped: invalid route command");
@@ -4276,6 +4517,9 @@ invalid_manual_input:
 
 
 void manual_bp_start() {
+/* BP_BAR_FINISH_BEGIN */
+    motion.finish = (bp_bar_finish_t){0};
+/* BP_BAR_FINISH_END */
 /* BP_TOWBAR_BEGIN */
     if (is_towbar() && bp_ls.tug->bar.manual && !motion.fault &&
         bp.step < PB_STEP_STOPPING) {
@@ -5140,6 +5384,11 @@ motion_terminal_crawl_entry(const seg_t *last, double factor)
 static void
 pb_step_pushing(void) {
     bool_t route_active;
+/* BP_BAR_FINISH_BEGIN */
+    if (motion.finish.active && (bp.pause_requested || motion_pilot_interrupt() ||
+        dr_geti(&drs.landing_lights_on) || dr_geti(&drs.taxi_light_on)))
+        motion.finish.observed = false;
+/* BP_BAR_FINISH_END */
 
     if (motion_factor() > 1) {
         /* Do not let route release win the race with G4. The force owner
@@ -5277,6 +5526,19 @@ pb_step_stopping(void) {
         vehicle_pos_t corr_pos;
         double steer, rhdg;
 
+/* BP_BAR_FINISH_BEGIN */
+        if (motion.finish.finished && !motion.fault_handoff) {
+            if (!towbar_finish_aligned()) {
+                motion_fault("Towbar pushback stopped: invalid final alignment");
+                return;
+            }
+            turn_nosewheel(0);
+            if (fabs(bp.cur_pos.spd) < .01)
+                bp.motion_brake_force = 0;
+            push_at_speed(0, bp.veh.max_accel, B_FALSE, B_TRUE);
+            bp.motion_brake_force = NAN;
+        } else
+/* BP_BAR_FINISH_END */
         if (motion.alignment_done) {
             /* Fast has relinquished the aircraft to the original aligned
              * STOPPING controller. Do not restart translation if it drifts. */
@@ -6308,6 +6570,7 @@ pb_step_clear_signal(void) {
     tug_set_clear_signal(B_FALSE, B_FALSE);
     bp.step++;
     bp.step_start_t = bp.cur_t;
+    wing_walker_depart(&bp_ls.wing_walker, bp_ls.tug, tug_clear_is_right());
 }
 
 /*
@@ -6408,6 +6671,9 @@ motion_observation_valid(void)
 static void
 motion_discontinuity(void)
 {
+/* BP_BAR_FINISH_BEGIN */
+    motion.finish.observed = false;
+/* BP_BAR_FINISH_END */
 /* BP_TOWBAR_BEGIN */
     if (is_towbar())
         bp_ls.tug->bar.hold = (bp_bar_hold_t){0};
@@ -6599,6 +6865,7 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
                               "\"toggle nosewheel steering\"."));
             msg_stop();
             nw_fault(BP_NW_CONTROLLER_FAILURE);
+            wing_walker_cancel_departure();
             bp_complete();
             return (0);
         }
@@ -6974,8 +7241,11 @@ bp_run(float elapsed, float elapsed2, int counter, void *refcon) {
             break;
         case PB_STEP_DRIVING_AWAY:
             bp_hint_status_str = _("Driving the tug away back to his station");
-            if (tug_is_stopped(bp_ls.tug) ||
+            const bool_t returned = tug_is_stopped(bp_ls.tug);
+            if (returned ||
                 bp.cur_t - bp.step_start_t > MAX_DRIVING_AWAY_DELAY) {
+                if (!returned)
+                    wing_walker_cancel_departure();
                 bp_complete();
                 bp_hint_status_str = NULL;
 
@@ -7019,6 +7289,10 @@ void acf_plg_debut(void)
         acf_tracker_plg_exclude.plg_id = -1;
         if (conf_get_str_per_acf((char *)"plg_acf_to_exclude",
             (char **)&plg_to_exclude)) {
+            if (bp_plugin_exclusion_protected(plg_to_exclude)) {
+                logMsg(BP_INFO_LOG "Ignoring saved xPilot aircraft exclusion");
+                return;
+            }
             acf_tracker_plg_exclude.plg_id =
                 XPLMFindPluginBySignature(plg_to_exclude);
         } else {

@@ -217,14 +217,14 @@
   ],
   "src/wing_walker.c": [
     {
-      "before": "#include <XPLMInstance.h>\n#include <XPLMScenery.h>\n\n#include <acfutils/assert.h>\n#include <acfutils/geom.h>\n#include <acfutils/math.h>\n#include <acfutils/safe_alloc.h>\n\n#include \"wing_walker.h\"\n#include \"wing_walker_logic.h\"\n",
-      "after": "#include <XPLMInstance.h>\n#include <XPLMScenery.h>\n\n#include \"support/base.h\"\n#include \"support/geom.h\"\n#include \"support/math_support.h\"\n\n#include \"wing_walker.h\"\n#include \"wing_walker_logic.h\"\n"
+      "before": "#include <XPLMInstance.h>\n#include <XPLMProcessing.h>\n#include <XPLMScenery.h>\n\n#include <acfutils/assert.h>\n#include <acfutils/geom.h>\n#include <acfutils/math.h>\n#include <acfutils/safe_alloc.h>\n\n#include \"wing_walker.h\"\n#include \"wing_walker_logic.h\"\n",
+      "after": "#include <XPLMInstance.h>\n#include <XPLMProcessing.h>\n#include <XPLMScenery.h>\n\n#include \"support/base.h\"\n#include \"support/geom.h\"\n#include \"support/math_support.h\"\n\n#include \"wing_walker.h\"\n#include \"wing_walker_logic.h\"\n"
     }
   ],
   "src/wing_walker.h": [
     {
-      "before": "#ifndef _WING_WALKER_H_\n#define _WING_WALKER_H_\n\n#include <acfutils/geom.h>\n#include <acfutils/types.h>\n\n#include \"pushback_step.h\"\n\n",
-      "after": "#ifndef _WING_WALKER_H_\n#define _WING_WALKER_H_\n\n#include \"support/geom.h\"\n#include \"support/base.h\"\n\n#include \"pushback_step.h\"\n\n"
+      "before": "#ifndef _WING_WALKER_H_\n#define _WING_WALKER_H_\n\n#include <acfutils/geom.h>\n#include <acfutils/types.h>\n\n#include \"pushback_step.h\"\n#include \"tug.h\"\n",
+      "after": "#ifndef _WING_WALKER_H_\n#define _WING_WALKER_H_\n\n#include \"support/geom.h\"\n#include \"support/base.h\"\n\n#include \"pushback_step.h\"\n#include \"tug.h\"\n"
     }
   ],
   "src/xplane.c": [

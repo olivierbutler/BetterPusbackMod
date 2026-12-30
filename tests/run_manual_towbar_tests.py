@@ -10,14 +10,16 @@ import tempfile
 import run_pushback_speed_tests as fixture
 from trace_source import without_trace
 from p5_product_projection import reverse_p5
+from plugin_exclusion_source import without_plugin_exclusion
 from manual_towbar_source import without_manual_towbar
 from plan_retention_source import without_plan_retention
 from standstill_source import without_standstill
+from towbar_finish_source import without_towbar_finish
 
 repo = Path(__file__).resolve().parents[1]
 # Upstream immediately before PR #91, including the airport-cache merge.
 baseline = "c06e2e53728e3841959f8f3d66907cd9a7b12725"
-live = reverse_p5("bp.c", (repo / "src/bp.c").read_text())
+live = without_towbar_finish(reverse_p5("bp.c", (repo / "src/bp.c").read_text()))
 source = without_trace(live)
 pre_hold = without_trace(without_standstill("bp.c", live))
 base = subprocess.check_output(["git", "show", f"{baseline}:src/bp.c"], cwd=repo, text=True)
@@ -26,7 +28,8 @@ for path in ("src/bp.c", "src/towbar_kinematics.h"):
     before_hold = subprocess.check_output(
         ["git", "show", f"521f3831667febef37a3adff3d4454526e00e2ae:{path}"],
         cwd=repo, text=True)
-    projected = reverse_p5(path, (repo / path).read_text())
+    projected = without_towbar_finish(without_plugin_exclusion(
+        path, reverse_p5(path, (repo / path).read_text())))
     assert without_trace(without_standstill(path, projected)) == \
         without_trace(before_hold), path
     original = subprocess.check_output(["git", "show", f"{baseline}:{path}"], cwd=repo, text=True)

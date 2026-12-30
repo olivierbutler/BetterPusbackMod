@@ -8,9 +8,10 @@ import tempfile
 import sys
 
 from run_pushback_speed_tests import function
+from wing_walker_source import without_wing_walker
 
 repo = Path(__file__).resolve().parents[1]
-source = (repo / 'src/bp.c').read_text()
+source = without_wing_walker("bp.c", (repo / 'src/bp.c').read_text())
 header = (repo / 'src/bp.h').read_text()
 acf = header[header.index('typedef struct {'):header.index('} acf_t;') + len('} acf_t;')]
 cache = re.search(r'static struct \{\n    char path\[512\];\n    acf_t info;\n\} idle_aircraft;', source).group()

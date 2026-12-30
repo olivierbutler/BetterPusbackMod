@@ -6,10 +6,12 @@ import subprocess
 import tempfile
 
 from towbar_source import without_towbar
+from towbar_finish_source import without_towbar_finish
 from trace_source import without_trace
 from route_feasibility_source import without_route_feasibility
 from manual_towbar_source import without_manual_towbar
 from p5_product_projection import reverse_p5
+from plugin_exclusion_source import without_plugin_exclusion
 import run_pushback_speed_tests as fixture
 
 repo = Path(__file__).resolve().parents[1]
@@ -19,8 +21,9 @@ for path in ("src/bp.c", "src/bp_cam.c", "src/tug.c", "src/tug.h", "src/cfg.cpp"
              "src/fast_brake_handoff.h", "src/driving.c", "src/xplane.c"):
     original = subprocess.check_output(["git", "show", f"{base}:{path}"],
                                        cwd=repo, text=True)
+    projected = reverse_p5(path, (repo / path).read_text())
     current = without_route_feasibility(path,
-        without_manual_towbar(path, reverse_p5(path, (repo / path).read_text())))
+        without_manual_towbar(path, without_plugin_exclusion(path, projected)))
     assert without_towbar(current) == without_towbar(original), path
     if path not in ("src/bp.c", "src/cfg.cpp"):
         assert current == original, path
@@ -61,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix="bpb-towbar-") as temp:
     route_fixture.write_text(without_trace(route_fixture.read_text()))
     deps = fixture.deps
     support = fixture.support
-    controller = (repo / "src/bp.c").read_text()
+    controller = without_towbar_finish((repo / "src/bp.c").read_text())
     driving = (repo / "src/driving.c").read_text()
     (tmp / "towbar_speed_integration.inc").write_text(
         fixture.struct(controller, "motion") + "\n" +

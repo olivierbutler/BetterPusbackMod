@@ -10,12 +10,14 @@ fi
 
 python3 "$test_dir/run_towbar_approach_tests.py"
 python3 "$test_dir/run_reload_safety_tests.py"
+python3 "$test_dir/run_plugin_exclusion_tests.py"
 python3 "$test_dir/run_aircraft_visibility_tests.py"
 python3 "$test_dir/run_route_feasibility_tests.py"
 python3 "$test_dir/run_runtime_trace_tests.py"
 python3 "$test_dir/run_pushback_speed_tests.py"
 python3 "$test_dir/run_attached_motion_tests.py"
 python3 "$test_dir/run_towbar_tests.py"
+python3 "$test_dir/run_towbar_finish_tests.py"
 python3 "$test_dir/run_manual_towbar_tests.py"
 python3 "$test_dir/run_tug_failure_plan_tests.py"
 

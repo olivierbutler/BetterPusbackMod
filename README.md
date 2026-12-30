@@ -192,13 +192,18 @@ To add a voice set, see `data/msgs/README.txt` for the information.
 
 ## Running the regression tests
 
-The focused regression matrix requires a POSIX shell, a C compiler, Python 3,
-and the independent dependency prefix used by the plugin build.
-Run all current suites with:
+The focused regression matrix requires a POSIX shell, C and C++ compilers,
+Python 3, the independent dependency prefix used by the plugin build, and a
+Git checkout with the historical reference commits and tags (not a source zip).
+For the P5 migration, include the exact product projection and controller
+source checks. These checks are skipped by the regular regression run:
 
 ```
-$ ./tests/run_all_tests.sh
+$ BPB_TEST_MIGRATION=1 ./tests/run_all_tests.sh
 ```
+
+The optional runtime comparison with the old library is a separate test.
+See [support golden tests](tests/support_golden_notes.md) for details.
 
 ## User guide
 

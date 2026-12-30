@@ -45,7 +45,7 @@ XPLANE = "cache_command_dispatch bp_cache_register_command bp_cache_unregister_c
 HEADERS = """bp.h tug.h driving.h acf_outline.h wing_walker.h telemetry.h
     msg.h cfg.h fast_brake_handoff.h pushback_step.h clear_signal_gate.h
     motion_envelope.h pushback_speed.h handling_timing.h pushback_motion_force.h
-    towbar_kinematics.h towbar_speed.h trace.h""".split()
+    towbar_kinematics.h towbar_speed.h towbar_finish.h trace.h""".split()
 
 
 def run(cmd, **kwargs):

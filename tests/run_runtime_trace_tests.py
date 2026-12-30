@@ -8,6 +8,7 @@ import sys
 import tempfile
 from run_pushback_speed_tests import definitions
 from p5_product_projection import reverse_p5
+from plugin_exclusion_source import without_plugin_exclusion
 from trace_source import without_gear_trace
 from terminal_crawl_source import without_terminal_crawl
 
@@ -29,7 +30,8 @@ def run_test(binary, *paths, env=None):
 
 
 for name in ("bp.c", "trace.cpp", "trace.h"):
-    current = without_terminal_crawl(name, reverse_p5(name, (repo / "src" / name).read_text()))
+    projected = reverse_p5(name, (repo / "src" / name).read_text())
+    current = without_terminal_crawl(name, without_plugin_exclusion(name, projected))
     baseline = subprocess.check_output(["git", "show", f"4f5b06b:src/{name}"],
                                        cwd=repo, text=True)
     assert without_gear_trace(name, current) == baseline, name

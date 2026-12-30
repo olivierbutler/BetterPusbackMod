@@ -39,6 +39,7 @@
 #include "handling_timing.h"
 #include "pushback_motion_force.h"
 #include "towbar_speed.h"
+#include "towbar_finish.h"
 
 /* The fixture checks are independent of NDEBUG. Product ASSERT/VERIFY retain
  * the original compilation policy; no product fragments use C assert(). */

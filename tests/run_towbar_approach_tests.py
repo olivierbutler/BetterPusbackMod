@@ -7,9 +7,10 @@ import tempfile
 
 import run_pushback_speed_tests as fixture
 from towbar_approach_source import without_long_approach
+from wing_walker_source import without_wing_walker
 
 repo = fixture.repo
-bp = (repo / "src/bp.c").read_text()
+bp = without_wing_walker("bp.c", (repo / "src/bp.c").read_text())
 tug = (repo / "src/tug.c").read_text()
 driving = fixture.without_trace((repo / "src/driving.c").read_text())
 cfg = (repo / "objects/tugs/TEVY-Towbar.tug/info.cfg").read_text()

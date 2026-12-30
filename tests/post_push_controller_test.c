@@ -30,7 +30,14 @@ typedef struct { double apch_dist; } tug_info_t;
 typedef struct { tug_info_t *info; position_t pos;
     struct { double wheelbase; } veh; } tug_t;
 static tug_t tug;
-static struct { void *disco_win; tug_t *tug; } bp_ls;
+static struct { void *disco_win; tug_t *tug; void *wing_walker; } bp_ls;
+static unsigned departures;
+static void wing_walker_depart(void **owner, const tug_t *which, bool_t right) {
+    assert(owner == &bp_ls.wing_walker && which == &tug && right);
+    assert(bp.step == 11 && bp.step_start_t == bp.cur_t);
+    ++departures;
+    *owner = NULL;
+}
 static bool_t cfg_disco_when_done, slave_mode, fast;
 static bp_interface_mode_t interface_mode;
 static unsigned window_show, window_hide, drives, signals, fallbacks;
@@ -84,6 +91,8 @@ static void reset(unsigned mask, double elapsed) {
     bp.clear_signal_gate.displayed = !!(mask & 32);
     bp.clear_signal_gate.acknowledged = !!(mask & 64);
     bp_ls.tug = &tug;
+    bp_ls.wing_walker = &bp;
+    departures = 0;
     bp_ls.disco_win = NULL;
     window_show = window_hide = drives = signals = fallbacks = 0;
 }
@@ -115,6 +124,8 @@ int main(void) {
                 (cfg_disco_when_done && !slave_mode);
             bool had_display = bp.clear_signal_gate.displayed;
             pb_step_clear_signal();
+            assert(departures == (unsigned)(bp.step == 11));
+            assert((bp_ls.wing_walker == NULL) == (bp.step == 11));
             bool expected = acknowledged &&
                 (fast ? had_display : times[t] >= BP_CLEAR_SIGNAL_MIN_SECONDS);
             assert((bp.step == 11) == expected);
@@ -146,6 +157,7 @@ int main(void) {
     assert(bp_clear_signal_acknowledge(&bp.clear_signal_gate, true));
     pb_step_clear_signal();
     assert(bp.step == 11);
+    assert(departures == 1 && bp_ls.wing_walker == NULL);
     puts("Post-push interface/automation/Fast gates and upstream parity passed.");
     return 0;
 }

@@ -12,6 +12,7 @@ from route_feasibility_source import without_route_feasibility
 from manual_towbar_source import without_manual_towbar
 from p5_product_projection import reverse_p5
 from trace_source import without_trace
+from wing_walker_source import without_wing_walker
 
 repo = Path(__file__).resolve().parents[1]
 deps = Path(os.environ.get("BPB_DEPS_ROOT", repo / ".bpb-deps"))
@@ -135,7 +136,8 @@ def protection():
 
 def prepare(temp):
     # Exercise the live automatic controller, not the frozen comparison.
-    bp = without_towbar(without_trace((repo / "src/bp.c").read_text(), keep_crawl=True))
+    bp = without_towbar(without_trace(without_wing_walker("bp.c",
+        (repo / "src/bp.c").read_text()), keep_crawl=True))
     bh = without_towbar((repo / "src/bp.h").read_text())
     tug, th, drv = (source(n) for n in ("tug.c", "tug.h", "driving.c"))
     for header in ("driving.h", "pushback_speed.h", "telemetry.h"):

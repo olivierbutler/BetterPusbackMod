@@ -43,6 +43,7 @@
 #include "cfg.h"
 #include "ground_ops_ui.h"
 #include "msg.h"
+#include "plugin_exclusion.h"
 #include "ui_click_sound.h"
 #include "ui_runtime.h"
 #include "xplane.h"
@@ -630,8 +631,8 @@ void SettingsWindow::plugin_comboList_init(comboList_t *list,
   for (int i = 0; i < num_plg; i++) {
     plg_id = XPLMGetNthPlugin(i);
     XPLMGetPluginInfo(plg_id, plg_name, path, plg_signature, NULL);
-    // excluding pluginadmin and Navigraph and BpB !!!!!
-    if ((strstr(plg_signature, "pluginadmin") != NULL) ||
+    if (bp_plugin_exclusion_protected(plg_signature) ||
+        (strstr(plg_signature, "pluginadmin") != NULL) ||
         (strstr(plg_signature, BP_PLUGIN_SIG) != NULL) ||
         (strstr(plg_signature, "skiselkov.xraas2") != NULL) ||
         (strstr(plg_signature, "Navigraph") != NULL)) {

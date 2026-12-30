@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Exercise the actual towbar route, pin, force and stopping owners on the host."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+import run_pushback_speed_tests as fixture
+from trace_source import without_trace
+
+repo = fixture.repo
+tests = repo / 'tests'
+src = repo / 'src'
+
+
+def tug_types(text):
+    return text[text.index("typedef enum"):text.index("} tug_t;") + len("} tug_t;")]
+
+
+with tempfile.TemporaryDirectory(prefix='bpb-finish-') as name:
+    tmp = Path(name)
+    fixture.prepare(tmp)
+    bp = without_trace((src / 'bp.c').read_text(), keep_crawl=True)
+    old = fixture.without_towbar(bp)
+    # Reuse the speed harness's SDK doubles but restore the towbar types
+    # and all motion owners from today's source, not a frozen comparison.
+    data = tmp / 'speed_fixture.inc'
+    types = data.read_text().replace(tug_types(fixture.source('tug.h')),
+                                     tug_types((src / 'tug.h').read_text()))
+    projected = fixture.struct(old, 'motion')
+    assert types.count(projected) == 1
+    types = types.replace(projected, fixture.struct(bp, 'motion'))
+    data.write_text('#include "towbar_finish.h"\n#include "towbar_speed.h"\n'
+                    '#include "towbar_route.h"\n' + types)
+    names = """motion_factor motion_disarm_watch motion_reset bp_motion_fault_held
+        motion_fault motion_invalid_sample motion_discontinuity motion_observation_valid
+        motion_pilot_interrupt motion_progress motion_envelope motion_end_course_steer
+        motion_terminal_steer motion_terminal_crawl_entry motion_fault_hold
+        is_towbar towbar_manual_begin towbar_origin towbar_connection_pitch towbar_update
+        towbar_limit_speed towbar_main_pos towbar_finish_aligned towbar_finish
+        towbar_finish_lead towbar_finish_approach
+        tug_speed tug_rear2acf_nw turn_nosewheel turn_nosewheel_fast reorient_aircraft
+        push_at_speed push_at_speed_fast bp_run_push corr_acf_pos nearing_end
+        pb_step_pushing pb_step_stopping stopping_alignment bp_stop bp_delete_all_segs""".split()
+    harness = (tests / 'pushback_speed_test.c').read_text()
+    preamble = (harness[:harness.index("static float bp_run(")] +
+                harness[harness.index('void XPLMSpeakString'):harness.index('static void *XPLMCreateFlightLoop')] +
+                harness[harness.index('static bool_t bp_legacy_routes'):harness.index('#include "speed_controller.inc"')])
+    setup = (tests / 'motion_lifecycle_test.h').read_text()
+    (tmp / 'finish_fixture.inc').write_text(
+        preamble + '\nint bp_xp_ver = 12450;\n' +
+        fixture.definitions((src / 'tug.c').read_text(), ('tug_set_pos', 'tug_set_steering')) +
+        '\n' + fixture.definitions(bp, names) + '\n' + setup[:setup.index('static void tick(')])
+    exe = tmp / 'finish'
+    subprocess.run([os.environ.get('CC', 'cc'), '-std=c99', '-O2', '-Wall', '-Wextra',
+        '-Werror', '-Wno-unused-function', '-Wno-unused-variable',
+        '-DDEBUG', '-D_GNU_SOURCE', *fixture.platform_flags, '-DXPLM200=1',
+        '-DXPLM300=1', '-DXPLM400=1', '-DSTEERING_FIXED=1', '-DFROZEN=0',
+        '-DBP_ENABLE_RUNTIME_TELEMETRY=1', f'-I{tmp}', f'-I{src}', f'-I{tests}',
+        f"-I{fixture.deps / 'sdk/4.1.1/CHeaders/XPLM'}",
+        str(tests / 'towbar_finish_test.c'),
+        *(str(fixture.support / (s + '.c')) for s in ('list', 'geom', 'math_support', 'strings')),
+        '-lm', '-o', str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)

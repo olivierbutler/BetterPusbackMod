@@ -63,6 +63,7 @@
 #include "gate_route_cache.h"
 #include "gate_route_slots.h"
 #include "planner_cache.h"
+#include "plugin_exclusion.h"
 #include "xplane.h"
 #include "cfg.h"
 #include "msg.h"
@@ -2887,6 +2888,10 @@ void eye_track_debut(void)
     eye_tracker_plg.plg_id = -1;
     if (conf_get_str(bp_conf, "plg_to_exclude", &plg_to_exclude))
     {
+        if (bp_plugin_exclusion_protected(plg_to_exclude)) {
+            logMsg(BP_INFO_LOG "Ignoring saved xPilot camera exclusion");
+            return;
+        }
         eye_tracker_plg.plg_id = XPLMFindPluginBySignature(plg_to_exclude);
     }
     else
