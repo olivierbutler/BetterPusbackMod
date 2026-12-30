@@ -66,7 +66,7 @@ conf_t *bp_conf = NULL;
 static bool_t inited = B_FALSE;
 bool_t setup_view_callback_is_alive = B_FALSE;
 
-#define MAIN_WINDOW_W 780
+#define MAIN_WINDOW_W 840
 #define MAIN_WINDOW_H 565
 
 #define ROUNDED 8.0f
@@ -85,8 +85,7 @@ bool_t setup_view_callback_is_alive = B_FALSE;
 
 /* Warning this is used on PO Translation as ID */
 #define TOOLTIP_HINT                                                           \
-  "Hint: hover your mouse cursor over any label to show a short description "  \
-  "of what it does."
+  "Hint: hover the mouse cursor over any button or option to see what it does."
 
 static fov_t fov_values = {0};
 static struct {
@@ -448,7 +447,7 @@ SettingsWindow::SettingsWindow(WndMode _mode)
       is_destroy(B_FALSE), for_credit(0), save_disabled(bp_started) {
   mLastVrEnabled = IsVREnabled();
   SetWindowTitle(_("BetterPushback Preferences"));
-  SetWindowResizingLimits(520, 360, 2400, 1800);
+  SetWindowResizingLimits(760, 360, 2400, 1800);
   mChromeConfig.title = _("BetterPushback Preferences");
   mChromeConfig.tier = ImGui::WindowChromeTier::Panel;
   mChromeConfig.width_policy = ImGui::WindowChromeWidthPolicy::MinWidthLock;
@@ -1014,7 +1013,7 @@ void SettingsWindow::buildInterface() {
     const float chromeMinW = ImGui::CalcChromeMinWidth(mChromeConfig, &host) + padX;
     const int reqMinW = (std::max)(
         static_cast<int>(std::ceil(chromeMinW)),
-        static_cast<int>(std::ceil(720.0f * mCommittedZoom + padX)));
+        static_cast<int>(std::ceil(760.0f * mCommittedZoom + padX)));
     const int reqMaxW = (std::max)(1600, reqMinW + 400);
     const int reqMaxH = (std::max)(1100, reqMinH + 300);
     int curMinW = 0, curMinH = 0, curMaxW = 0, curMaxH = 0;
@@ -1839,7 +1838,12 @@ void SettingsWindow::buildPreferencesContent() {
       const float badgeOffsetY =
           (mImGeeBadgeH > 0.0f) ? std::floor((textH - mImGeeBadgeH) * 0.5f) : -2.0f;
       ImGui::SetCursorPos(ImVec2(rightX, bottomRowY + badgeOffsetY));
-      ImGui::ImGeeBadge("##bpb_imgee_badge");
+      {
+        // Render the attribution pill in the Standard Typography Pack's Regular face (Roboto)
+        // rather than DejaVuSans so it matches X-RAAS2 and other ImGee plugins pixel-for-pixel.
+        ImGui::ScopedFontRole badgeFont(ImGui::ImFontRole::Regular);
+        ImGui::ImGeeBadge("##bpb_imgee_badge");
+      }
       const ImVec2 bsz = ImGui::GetItemRectSize();
       mImGeeBadgeW = bsz.x;
       mImGeeBadgeH = bsz.y;
