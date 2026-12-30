@@ -151,23 +151,28 @@ std::vector<Source> discover_apt(const Root &root, Progress progress, void *user
                 fail("unsupported scenery pathname namespace");
 #endif
             Source s;
+            s.role = custom_apt;
             bool present = false;
             if (absolute) {
-                if (!directory_exists(pack)) fail("RETRY: absolute scenery pack unavailable");
-                Source diagnostic;
-                bool corrected = source(join(pack, suffix), custom_apt, diagnostic);
+                Metadata diagnostic;
+                bool corrected = probe_package_apt(pack, diagnostic,
+                    "RETRY: absolute scenery pack unavailable");
                 // Embedded drive colons and extended namespace prefixes
                 // cannot denote a legacy root-prefixed Windows file.
 #ifdef _WIN32
                 if (windows_legacy_prefix_possible(kind))
 #endif
-                    present = source(join(join(root.path, pack), suffix), custom_apt, s);
+                {
+                    s.path = join(join(root.path, pack), suffix);
+                    present = probe_legacy_apt(root.path, pack, s.meta);
+                }
                 if (!present && corrected && progress)
                     progress("absolute-airport-source-unsupported", user);
             } else {
                 std::string operative = join(root.path, pack);
-                if (!directory_exists(operative)) fail("RETRY: enabled scenery pack unavailable");
-                present = source(join(operative, suffix), custom_apt, s);
+                s.path = join(operative, suffix);
+                present = probe_package_apt(operative, s.meta,
+                    "RETRY: enabled scenery pack unavailable");
             }
             if (!present) continue;
             if (s.meta.id == global.meta.id) {

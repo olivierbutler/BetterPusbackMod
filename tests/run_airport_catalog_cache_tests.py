@@ -151,9 +151,9 @@ def run_tests(exe, base):
     put(ini, "I\r\n1000 Version\r\n" + marker + custom_line + mesh_line + disabled_line)
     original_legacy = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in legacy.iterdir()}
 
-    def invoke(mode="normal", force=False, at=root, result=0):
+    def invoke(mode="normal", force=False, at=root, result=0, cwd=None):
         proc = subprocess.run([str(exe), mode, "force" if force else "normal"],
-                              input=str(at) + "\n", text=True, capture_output=True,
+                              cwd=cwd, input=str(at) + "\n", text=True, capture_output=True,
                               encoding="utf-8", timeout=30)
         assert proc.returncode == result, (proc.returncode, proc.stdout, proc.stderr)
         return proc.stdout
@@ -337,6 +337,38 @@ def run_tests(exe, base):
         put(ini, f"SCENERY_PACK //?/{absolute.as_posix()}/\n" + custom_line + marker)
         out = invoke()
         assert "absolute-airport-source-unsupported" in out and expect(out, "HIT", (0, 0)) == first
+        # Windows normalizes the entire legacy path before opening it. The
+        # intermediate folder need not be listable to reach the actual pack.
+        rooted = absolute.as_posix()[2:]
+        parent = root / rooted.lstrip("/").rsplit("/", 1)[0]
+        legacy_apt = parent / absolute.name / "Earth nav data/apt.dat"
+        put(legacy_apt, apt(("KAAA", "Legacy")))
+        put(ini, f"SCENERY_PACK {rooted.rsplit('/', 1)[0]}/missing/../{absolute.name}/\n" +
+            custom_line + marker)
+        sid = re.search(rb"S-1-[0-9-]+", subprocess.check_output(
+            ["whoami", "/user", "/fo", "csv", "/nh"])).group().decode("ascii")
+        try:
+            subprocess.run(["icacls", str(parent), "/deny", f"*{sid}:(RD)"],
+                           check=True, stdout=subprocess.DEVNULL)
+            assert "AIRPORT KAAA:Legacy;" in invoke(cwd=base)
+        finally:
+            subprocess.run(["icacls", str(parent), "/remove:d", f"*{sid}"],
+                           check=True, stdout=subprocess.DEVNULL)
+        target = parent.with_name("Legacy target")
+        parent.rename(target)
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", parent.name, target.name],
+                       cwd=parent.parent, check=True, stdout=subprocess.DEVNULL)
+        try:
+            subprocess.run(["icacls", str(parent), "/L", "/deny", f"*{sid}:(RD)"],
+                           check=True, stdout=subprocess.DEVNULL)
+            assert "AIRPORT KAAA:Legacy;" in invoke(cwd=base, force=True)
+        finally:
+            subprocess.run(["icacls", str(parent), "/L", "/remove:d", f"*{sid}"],
+                           check=True, stdout=subprocess.DEVNULL)
+            parent.rmdir()
+        put(ini, custom_line + marker)
+        first = expect(invoke(), "MISS", (2, 0))
+        committed = snapshot()
     (base / "absolute mesh").mkdir()
     put(ini, f"SCENERY_PACK {(base / 'absolute mesh').as_posix()}/\n" + custom_line + marker)
     assert expect(invoke(), "HIT", (0, 0)) == first
@@ -362,6 +394,45 @@ def run_tests(exe, base):
     put(ini, custom_line + f"SCENERY_PACK {(base / 'abs not yet present').as_posix()}/\n" + marker)
     assert "RETRY: absolute scenery pack unavailable" in invoke(result=2)
     assert snapshot() == before_missing
+    # A missing child is not the same as a missing or unusable active package.
+    pack = scenery / "Overlay"
+    earth = pack / "Earth nav data"
+    apt_file = earth / "apt.dat"
+    line = "SCENERY_PACK Custom Scenery/Overlay/\n"
+    put(ini, custom_line + line + marker)
+    pack.mkdir()
+    assert expect(invoke(), "HIT", (0, 0)) == first
+    put(earth, "wrong type")
+    invoke(result=2)
+    earth.unlink()
+    earth.mkdir()
+    assert expect(invoke(), "HIT", (0, 0)) == first
+    apt_file.mkdir()
+    invoke(result=2)
+    apt_file.rmdir()
+    if os.name != "nt":
+        apt_file.symlink_to(base / "missing apt")
+        invoke(result=2)
+        apt_file.unlink()
+        earth.rmdir()
+        earth.symlink_to(base / "missing earth", target_is_directory=True)
+        invoke(result=2)
+        earth.unlink()
+        earth.mkdir()
+        if os.geteuid() != 0:
+            for directory in (pack, earth):
+                directory.chmod(0)
+                try:
+                    invoke(result=2)
+                finally:
+                    directory.chmod(0o700)
+    assert snapshot() == before_missing
+    p, _ = paused("p2", force=True)
+    pack.rename(scenery / "Moved")
+    assert "unavailable" in resume(p, 3)
+    assert snapshot() == before_missing and not list(own.glob("catalog.tmp.*"))
+    put(ini, custom_line + line.replace("SCENERY_PACK ", "SCENERY_PACK_DISABLED ") + marker)
+    assert expect(invoke(), "HIT", (0, 0)) == first
     put(ini, custom_line + marker)
 
     # Guard and unaffected CIFP ChangeTime differ from the committed snapshot;
