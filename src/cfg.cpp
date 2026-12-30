@@ -67,7 +67,7 @@ static bool_t inited = B_FALSE;
 bool_t setup_view_callback_is_alive = B_FALSE;
 
 #define MAIN_WINDOW_W 840
-#define MAIN_WINDOW_H 565
+#define MAIN_WINDOW_H 580
 
 #define ROUNDED 8.0f
 #define TOOLTIP_BG_COLOR ImVec4(0.2f, 0.3f, 0.8f, 1.0f)
@@ -1063,17 +1063,25 @@ void SettingsWindow::buildPreferencesContent() {
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
                       ImVec2(baseStyle.ItemSpacing.x, scaledItemSpY));
   // Exact height of the footer rendered after EndTabBar():
-  //   spacing + Save button + gap + COPYRIGHT_TITLE + COPYRIGHT1 + COPYRIGHT2 + TOOLTIP_HINT + bottom pad
+  //   spacing + lower panel + gap + COPYRIGHT_TITLE + COPYRIGHT1 + COPYRIGHT2 + TOOLTIP_HINT + bottom pad
   const float lineH = ImGui::GetTextLineHeightWithSpacing();
-  const float frameH = ImGui::GetFrameHeightWithSpacing();
+  const float singleFrameH = ImGui::GetFrameHeight();
   const float footerTextGap = std::round(8.0f * zoom);
+  const float boxPadY = std::round(5.0f * zoom);
+  const float closedIfaceBoxH =
+      std::ceil(boxPadY * 2.0f + singleFrameH * 2.0f + scaledItemSpY + 2.0f);
+  const float exactClosedLowerH =
+      closedIfaceBoxH + baseStyle.CellPadding.y * 2.0f + scaledItemSpY;
+  const float exactOpenLowerH =
+      exactClosedLowerH + scaledItemSpY +
+      (singleFrameH + baseStyle.CellPadding.y * 2.0f) * 2.0f + scaledItemSpY +
+      singleFrameH;
   const bool isLegacyMode = bp_interface_mode_uses_legacy_magic_squares(
       static_cast<bp_interface_mode_t>(pushback_interface_mode));
   const float estLowerPanelH =
-      (mMeasuredLowerPanelH > 10.0f)
-          ? mMeasuredLowerPanelH
-          : (isLegacyMode ? (frameH * 5.6f + 16.0f * zoom)
-                          : (frameH * 2.6f + 16.0f * zoom));
+      !isLegacyMode
+          ? exactClosedLowerH
+          : ((mMeasuredLowerPanelH > 10.0f) ? mMeasuredLowerPanelH : exactOpenLowerH);
   const float footerHeight =
       scaledItemSpY + estLowerPanelH + footerTextGap + scaledItemSpY +
       lineH * 4.0f + 10.0f;
@@ -1695,11 +1703,19 @@ void SettingsWindow::buildPreferencesContent() {
     // Right column: Universal Pushback Interface switcher + auto-zipping Magic Squares drawer
     ImGui::TableSetColumnIndex(1);
     {
+      const bool curLegacy = bp_interface_mode_uses_legacy_magic_squares(
+          static_cast<bp_interface_mode_t>(pushback_interface_mode));
       ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
-                          ImVec2(std::round(8.0f * zoom), std::round(5.0f * zoom)));
-      if (ImGui::BeginChild("##bpb_iface_master", ImVec2(-FLT_MIN, 0.0f),
-                            ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY,
+                          ImVec2(std::round(8.0f * zoom), boxPadY));
+      // Use exact analytical height when collapsed (default Ground Operations mode)
+      // so Frame 1 renders at final height with zero AutoResizeY 2-frame bounce.
+      const ImGuiChildFlags boxFlags =
+          curLegacy ? (ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)
+                    : ImGuiChildFlags_Borders;
+      const ImVec2 boxSize =
+          curLegacy ? ImVec2(-FLT_MIN, 0.0f) : ImVec2(-FLT_MIN, closedIfaceBoxH);
+      if (ImGui::BeginChild("##bpb_iface_master", boxSize, boxFlags,
                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         ImGui::SetWindowFontScale(zoom);
         ImGui::AlignTextToFramePadding();
@@ -1722,8 +1738,6 @@ void SettingsWindow::buildPreferencesContent() {
         drawInterfaceModeToggle("##pushback_interface_master");
 
         // Auto-zip closed when Ground Operations is active; auto-zip open when Magic Squares is active
-        const bool curLegacy = bp_interface_mode_uses_legacy_magic_squares(
-            static_cast<bp_interface_mode_t>(pushback_interface_mode));
         if (!mZippieInited || curLegacy != mLastLegacyForZippie) {
           ImGui::SetNextItemOpen(curLegacy, ImGuiCond_Always);
           mLastLegacyForZippie = curLegacy;
@@ -1803,7 +1817,11 @@ void SettingsWindow::buildPreferencesContent() {
 
     ImGui::EndTable();
   }
-  mMeasuredLowerPanelH = ImGui::GetCursorPosY() - lowerStartY;
+  if (isLegacyMode) {
+    mMeasuredLowerPanelH = ImGui::GetCursorPosY() - lowerStartY;
+  } else {
+    mMeasuredLowerPanelH = 0.0f;
+  }
 
   ImGui::Dummy(ImVec2(0.0f, footerTextGap));
 
@@ -1823,7 +1841,20 @@ void SettingsWindow::buildPreferencesContent() {
   {
     const char *hintStr = _(TOOLTIP_HINT);
     const float bottomRowY = ImGui::GetCursorPosY();
-    const float estBadgeW = (mImGeeBadgeW > 10.0f) ? mImGeeBadgeW : std::round(126.0f * zoom);
+    // Compute exact ImGeeBadge dimensions up front (matching widgets/imgui_imgee_badge.h)
+    // so both Frame 1 and live zoom changes land at the exact pixel with zero 1-frame snap.
+    float estBadgeW = 0.0f;
+    float estBadgeH = 0.0f;
+    {
+      ImGui::ImGeeBadgeDetail::ScopedAttributionFontScale badgeScope(0.88f);
+      const ImVec2 tsz = ImGui::CalcTextSize("Made with ImGee", nullptr, true);
+      const float px = std::round((std::max)(6.0f, tsz.y * 0.55f));
+      const float py = std::round((std::max)(2.0f, tsz.y * 0.24f));
+      const float isz = std::round((std::max)(10.0f, tsz.y * 0.96f));
+      const float igap = std::round((std::max)(4.0f, tsz.y * 0.36f));
+      estBadgeW = std::ceil(px * 2.0f + isz + igap + tsz.x);
+      estBadgeH = std::ceil(py * 2.0f + (std::max)(tsz.y, isz));
+    }
     const float rightX = ImGui::GetWindowContentRegionMax().x - estBadgeW;
     const float hintW = ImGui::CalcTextSize(hintStr).x;
     const float naturalCenterX = (ImGui::GetWindowWidth() - hintW) * 0.5f;
@@ -1835,8 +1866,7 @@ void SettingsWindow::buildPreferencesContent() {
     ImGui::TextUnformatted(hintStr);
     if (rightX > ImGui::GetWindowWidth() * 0.50f) {
       const float textH = ImGui::GetTextLineHeight();
-      const float badgeOffsetY =
-          (mImGeeBadgeH > 0.0f) ? std::floor((textH - mImGeeBadgeH) * 0.5f) : -2.0f;
+      const float badgeOffsetY = std::floor((textH - estBadgeH) * 0.5f);
       ImGui::SetCursorPos(ImVec2(rightX, bottomRowY + badgeOffsetY));
       ImGui::ImGeeBadge("##bpb_imgee_badge");
       const ImVec2 bsz = ImGui::GetItemRectSize();
