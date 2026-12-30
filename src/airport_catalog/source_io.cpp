@@ -21,6 +21,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <cstdlib>
+#if defined(__linux__)
+#include <limits.h>
+#endif
 #endif
 
 namespace bpapt {
@@ -407,10 +410,17 @@ static bool inspect(const std::string &p, bool dir, Metadata &m)
 Root resolve_root(const std::string &p)
 {
     check_path(p);
+#if defined(__linux__)
+    // An unversioned plugin import may bind to glibc's pre-2.3 realpath.
+    char buffer[PATH_MAX];
+    if (!realpath(p.c_str(), buffer)) posix_error("resolve simulator root");
+    std::string path(buffer);
+#else
     char *resolved = realpath(p.c_str(), nullptr);
     if (!resolved) posix_error("resolve simulator root");
     std::string path(resolved);
     free(resolved);
+#endif
     Metadata m;
     if (!inspect(path, true, m)) fail("missing simulator root");
     return Root{path, m.id};
