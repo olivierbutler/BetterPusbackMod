@@ -6,6 +6,7 @@
 
 #include "source_io.hpp"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstring>
 #include <memory>
@@ -361,7 +362,7 @@ public:
 
 #else
 
-inline void cache_os_error(const char *what, int e = errno)
+inline void cache_os_error(const std::string &what, int e = errno)
 {
     fail(std::string(what) + ": " + std::strerror(e));
 }
@@ -405,18 +406,28 @@ public:
     }
 };
 
-inline void check_stat(const struct stat &s, bool dir, bool owner = true)
+enum class CacheObject { root, shared_directory, private_directory, file };
+
+inline void check_stat(const struct stat &s, CacheObject object, const std::string &path)
 {
-    if ((dir ? !S_ISDIR(s.st_mode) : (!S_ISREG(s.st_mode) || s.st_nlink != 1)) ||
-        (owner && s.st_uid != geteuid()))
-        fail("unsafe cache object (type, hardlink or owner)");
+    const bool file = object == CacheObject::file;
+    if (file ? !S_ISREG(s.st_mode) : !S_ISDIR(s.st_mode))
+        fail("unsafe cache object type: " + path);
+    if (file && s.st_nlink != 1) fail("unsafe cache hardlink: " + path);
+    if ((file || object == CacheObject::private_directory) && s.st_uid != geteuid())
+        fail("cache owner is not current user: " + path);
+    if (!file && object != CacheObject::root && (s.st_mode & (S_IWGRP | S_IWOTH)))
+        fail("cache directory writable by group or others: " + path);
 }
 
-inline FileToken file_token(int fd, bool dir, bool owner = true)
+inline FileToken file_token(int fd, CacheObject object, const std::string &path)
 {
     FileToken t;
-    if (fstat(fd, &t.s)) cache_os_error("inspect cache object");
-    check_stat(t.s, dir, owner);
+    if (fstat(fd, &t.s)) {
+        const int e = errno;
+        cache_os_error("inspect cache object: " + path, e);
+    }
+    check_stat(t.s, object, path);
     t.exists = true;
     return t;
 }
@@ -424,17 +435,21 @@ inline FileToken file_token(int fd, bool dir, bool owner = true)
 class CacheFiles {
     std::vector<CacheHandle> dirs_;
     CacheHandle lock_;
-    std::string pending_;
+    std::string root_, directory_, pending_;
     FileToken active_, candidate_;
 
     int dir() const { return dirs_.back().fd; }
+    FileToken file_token(int fd, const std::string &name) const {
+        return cache_detail::file_token(fd, CacheObject::file, join(directory_, name));
+    }
     FileToken token(const std::string &name) const {
         FileToken t;
         if (fstatat(dir(), name.c_str(), &t.s, AT_SYMLINK_NOFOLLOW)) {
             if (errno == ENOENT) return t;
-            cache_os_error("inspect cache path");
+            const int e = errno;
+            cache_os_error("inspect cache path: " + join(directory_, name), e);
         }
-        check_stat(t.s, false);
+        check_stat(t.s, CacheObject::file, join(directory_, name));
         t.exists = true;
         return t;
     }
@@ -442,15 +457,16 @@ class CacheFiles {
         CacheHandle h(openat(dir(), name.c_str(), flags | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600));
         if (h.fd < 0) {
             if (optional && errno == ENOENT) return h;
-            cache_os_error("open cache file");
+            const int e = errno;
+            cache_os_error("open cache file: " + join(directory_, name), e);
         }
-        file_token(h.fd, false);
+        file_token(h.fd, name);
         return h;
     }
     Bytes read_file(const std::string &name, FileToken &t, bool optional) const {
         auto h = open_file(name, O_RDONLY, optional);
         if (h.fd < 0) { t = FileToken(); return {}; }
-        t = file_token(h.fd, false);
+        t = file_token(h.fd, name);
         if (t.s.st_size < 0 || uint64_t(t.s.st_size) > cache_limit) {
             h.finish(); return {};
         }
@@ -465,7 +481,7 @@ class CacheFiles {
         uint8_t extra;
         ssize_t n;
         do { n = read(h.fd, &extra, 1); } while (n < 0 && errno == EINTR);
-        if (n != 0 || !(file_token(h.fd, false) == t))
+        if (n != 0 || !(file_token(h.fd, name) == t))
             fail("cache changed while reading");
         h.finish();
         if (!(token(name) == t)) fail("cache replaced while reading");
@@ -494,33 +510,58 @@ class CacheFiles {
         } catch (...) { closedir(d); throw; }
         if (closedir(d)) cache_os_error("close orphan scan");
     }
+    struct Directory {
+        const char *name;
+        CacheObject object;
+    };
+    static const std::array<Directory, 3> &directories() {
+        static const std::array<Directory, 3> chain = {{
+            {"Output", CacheObject::shared_directory},
+            {"caches", CacheObject::shared_directory},
+            {"BetterPushbackAirports.v2.cache", CacheObject::private_directory}
+        }};
+        return chain;
+    }
     void check_directory_chain() const {
-        const char *names[] = {"Output", "caches", "BetterPushbackAirports.v2.cache"};
-        for (size_t i = 0; i < 3; ++i) {
+        std::string path = root_;
+        for (size_t i = 0; i < directories().size(); ++i) {
+            const auto &entry = directories()[i];
+            path = join(path, entry.name);
             struct stat s;
-            if (fstatat(dirs_[i].fd, names[i], &s, AT_SYMLINK_NOFOLLOW))
-                cache_os_error("revalidate cache directory");
-            check_stat(s, true);
-            auto prior = file_token(dirs_[i + 1].fd, true);
+            if (fstatat(dirs_[i].fd, entry.name, &s, AT_SYMLINK_NOFOLLOW)) {
+                const int e = errno;
+                cache_os_error("revalidate cache directory: " + path, e);
+            }
+            check_stat(s, entry.object, path);
+            auto prior = cache_detail::file_token(dirs_[i + 1].fd, entry.object, path);
             if (s.st_dev != prior.s.st_dev || s.st_ino != prior.s.st_ino)
-                fail("cache directory replaced");
+                fail("cache directory replaced: " + path);
         }
     }
 public:
-    explicit CacheFiles(const Root &root) {
+    explicit CacheFiles(const Root &root) : root_(root.path), directory_(root.path) {
         CacheHandle base(open(root.path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
-        if (base.fd < 0) cache_os_error("open cache root");
-        auto t = file_token(base.fd, true, false);
+        if (base.fd < 0) {
+            const int e = errno;
+            cache_os_error("open cache root: " + root_, e);
+        }
+        auto t = cache_detail::file_token(base.fd, CacheObject::root, root_);
         if ("posix:" + hex_number(t.s.st_dev) + hex_number(t.s.st_ino) != root.identity)
-            fail("cache root changed before lock");
+            fail("cache root changed before lock: " + root_);
         dirs_.push_back(std::move(base));
-        for (const char *name : {"Output", "caches", "BetterPushbackAirports.v2.cache"}) {
-            bool created = mkdirat(dir(), name, 0700) == 0;
-            if (!created && errno != EEXIST) cache_os_error("create cache directory");
-            CacheHandle h(openat(dir(), name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
-            if (h.fd < 0) cache_os_error("open cache directory");
-            auto t = file_token(h.fd, true);
-            if (t.s.st_mode & (S_IWGRP | S_IWOTH)) fail("cache directory writable by other users");
+        for (const auto &entry : directories()) {
+            directory_ = join(directory_, entry.name);
+            bool created = mkdirat(dir(), entry.name, 0700) == 0;
+            if (!created && errno != EEXIST) {
+                const int e = errno;
+                cache_os_error("create cache directory: " + directory_, e);
+            }
+            CacheHandle h(openat(dir(), entry.name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+            if (h.fd < 0) {
+                const int e = errno;
+                cache_os_error("open cache directory: " + directory_, e);
+            }
+            cache_detail::file_token(h.fd, entry.object, directory_);
             if (created && fsync(dir())) cache_os_error("flush new cache directory parent");
             dirs_.push_back(std::move(h));
         }
@@ -544,7 +585,7 @@ public:
         CacheHandle h;
         try { h = open_file(pending_, O_RDWR | O_CREAT | O_EXCL); }
         catch (...) { pending_.clear(); throw; }
-        candidate_ = file_token(h.fd, false);
+        candidate_ = file_token(h.fd, pending_);
         try {
             size_t pos = 0;
             while (pos < bytes.size()) {
@@ -554,11 +595,11 @@ public:
                 pos += static_cast<size_t>(n);
             }
             if (fsync(h.fd)) cache_os_error("flush cache candidate");
-            candidate_ = file_token(h.fd, false);
+            candidate_ = file_token(h.fd, pending_);
             h.finish();
         } catch (...) {
             if (h.fd >= 0) {
-                try { candidate_ = file_token(h.fd, false); } catch (...) {}
+                try { candidate_ = file_token(h.fd, pending_); } catch (...) {}
             }
             throw;
         }
@@ -569,7 +610,7 @@ public:
     }
     void publish(bool hit, const std::function<bool()> &authorize) {
         check_directory_chain();
-        if (!(token("writer.lock") == file_token(lock_.fd, false)))
+        if (!(token("writer.lock") == file_token(lock_.fd, "writer.lock")))
             fail("writer lock replaced");
         if (!(token("catalog.bpb") == active_)) fail("committed cache changed externally");
         if (!hit && (pending_.empty() || !(token(pending_) == candidate_)))

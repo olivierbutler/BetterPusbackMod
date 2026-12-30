@@ -2,9 +2,7 @@
 #include "../src/airport_catalog/cache_store.hpp"
 #include "../src/airport_catalog/input_plan.hpp"
 #include "../src/airport_catalog/source_io.hpp"
-#ifdef _WIN32
 #include "../src/airport_catalog/cache_files.hpp"
-#endif
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
@@ -207,6 +205,26 @@ int main(int argc, char **argv)
     if (argc == 2 && std::string(argv[1]) == "path-tests") {
         path_tests();
         content_identity_tests();
+#ifndef _WIN32
+        using namespace bpapt::cache_detail;
+        struct stat foreign = {};
+        foreign.st_uid = geteuid() == 0 ? 1 : 0;
+        foreign.st_mode = S_IFDIR | 0755;
+        check_stat(foreign, CacheObject::shared_directory, "Output");
+        const auto reject = [&](CacheObject role) {
+            try {
+                check_stat(foreign, role, "private");
+            } catch (const std::runtime_error &e) {
+                return std::string(e.what()) == "cache owner is not current user: private";
+            }
+            return false;
+        };
+        if (!reject(CacheObject::private_directory)) return 6;
+        foreign.st_mode = S_IFREG | 0600;
+        foreign.st_nlink = 1;
+        if (!reject(CacheObject::file)) return 6;
+        std::cout << "POSIX shared and private ownership policy passed" << std::endl;
+#endif
         return 0;
     }
     if (argc == 2 && std::string(argv[1]) == "change-token") {
