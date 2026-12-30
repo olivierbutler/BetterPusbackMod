@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Standalone B2 disk/input-plan regression runner; all fixture writes are temporary."""
 import argparse
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
@@ -55,6 +56,67 @@ def checksum(data):
     for c in b"BPBAPT01 envelope\0" + data:
         h = ((h ^ c) * 1099511628211) & ((1 << 64) - 1)
     return struct.pack("<Q", h)
+
+
+def windows_cache_access_tests(exe, base):
+    subprocess.run([str(exe), "owner-errors"], check=True, timeout=30)
+
+    def transaction(root, operation, target=""):
+        proc = subprocess.run([str(exe), "cache-files", operation, target],
+                              input=root.as_posix() + "\n", text=True, encoding="utf-8",
+                              capture_output=True, timeout=30)
+        assert proc.returncode == 0, (operation, target, proc.returncode, proc.stdout, proc.stderr)
+
+    # A user SID deny alone cannot override the owner's implicit READ_CONTROL.
+    # Keep WRITE_DAC available for /restore, without inheriting either ACE.
+    @contextmanager
+    def deny_read_control(path):
+        owner = "*S-1-3-4"
+        saved = base / (path.name + ".acl")
+
+        def acl(*args):
+            subprocess.run(["icacls", *args], cwd=path.parent, check=True,
+                           stdout=subprocess.DEVNULL, timeout=30)
+
+        acl(path.name, "/save", str(saved))
+        try:
+            acl(path.name, "/grant", f"{owner}:(WDAC)")
+            acl(path.name, "/deny", f"{owner}:(RC)")
+            yield
+        finally:
+            acl(".", "/restore", str(saved))
+
+    for shared in ("Output", "Output/caches"):
+        root = base / ("XP shared " + Path(shared).name)
+        (root / shared).mkdir(parents=True)
+        with deny_read_control(root / shared):
+            transaction(root, "seed", shared)
+            transaction(root, "reload", shared)
+        transaction(root, "reload")
+
+    root = base / "XP private"
+    root.mkdir()
+    transaction(root, "stale-root")
+    assert not (root / "Output").exists()
+    transaction(root, "seed")
+    private = root / "Output/caches/BetterPushbackAirports.v2.cache"
+    for path in (private, private / "writer.lock", private / "catalog.bpb"):
+        with deny_read_control(path):
+            transaction(root, "reject", path.relative_to(root).as_posix())
+        transaction(root, "reload")
+    root = base / "XP junction"
+    output = root / "Output"
+    output.mkdir(parents=True)
+    destination = output / "destination"
+    destination.mkdir()
+    subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", "caches", "destination"],
+                   cwd=output, check=True, stdout=subprocess.DEVNULL, timeout=30)
+    try:
+        transaction(root, "reparse", "Output/caches")
+        assert not any(destination.iterdir())
+    finally:
+        (output / "caches").rmdir()
+    print("Windows cache root identity, owner diagnostics, READ_CONTROL and junction fixtures passed")
 
 
 def run_tests(exe, base):
@@ -667,4 +729,5 @@ if __name__ == "__main__":
                     subprocess.run(["icacls", str(probe), "/remove:d", f"*{sid}"],
                                    check=True, stdout=subprocess.DEVNULL)
                 print("Windows denied-read fixture rejected")
+                windows_cache_access_tests(binary, directory)
             run_tests(binary, directory)
