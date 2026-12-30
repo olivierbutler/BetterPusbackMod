@@ -196,9 +196,63 @@ static void random_and_boundary_cases(void)
         boundaries, BP_BAR_DEG(peak_b), peak_speed);
 }
 
+static void hold_limits(void)
+{
+    const double rates[] = {.002, .004, .005, .006, .02};
+    for (unsigned j = 0; j < sizeof rates / sizeof rates[0]; j++) {
+        for (int sign = -1; sign <= 1; sign += 2) {
+            double x = 0, v = sign * rates[j];
+            bp_bar_hold_t hold = {.zero_target = true};
+            assert(bp_bar_manual_hold(&hold, 0, 0, 0, 0, 0, 0, .02));
+            for (int i = 0; i < 800; i++) {
+                double dt = i % 2 ? .01 : .03;
+                x += v * dt;
+                bool active = bp_bar_manual_hold(&hold, x, 0, v, 0, v, 0, dt);
+                assert(active == (fabs(x) <= .012));
+            }
+            assert(hold.rearming);
+            assert(!bp_bar_manual_hold(&hold, x, 0, .075, 0, 0, 0, .02));
+            assert(!bp_bar_manual_hold(&hold, x, 0, 0, 0, 0, 0, .02));
+            for (int i = 0; i < 12; i++) {
+                x += sign * .002 * .02;
+                assert(!bp_bar_manual_hold(&hold, x, 0, sign * .002, 0,
+                    sign * .002, 0, .02));
+            }
+            assert(!bp_bar_manual_hold(&hold, x, 0, 0, 0, 0, 0, .02));
+            assert(!bp_bar_manual_hold(&hold, x, 0, 0, 0, 0, 0, .02));
+            for (int i = 0; i < 12; i++)
+                assert(!bp_bar_manual_hold(&hold, x, 0, 0, 0, 0, 0, .02));
+            assert(bp_bar_manual_hold(&hold, x, 0, 0, 0, 0, 0, .02));
+        }
+    }
+    const bp_bar_hold_t idle = {.zero_target = true, .holding = true};
+    bp_bar_hold_t hold = idle;
+    assert(!bp_bar_manual_hold(&hold, 0, 0, .075, 0, 0, 0, .02));
+    hold = idle;
+    assert(!bp_bar_manual_hold(&hold, 0, 0, 0, 0, -.05, 0, .02));
+    hold = idle;
+    assert(!bp_bar_manual_hold(&hold, 0, 0, 0, .051, 0, 0, .02));
+    hold = idle;
+    assert(!bp_bar_manual_hold(&hold, 0, 0, 0, 0, 0, BP_BAR_RAD(.30), .02));
+    hold = idle;
+    assert(!bp_bar_manual_hold(&hold, 0, 0, 0, 0, 0, 0, NAN));
+    bp_bar_state_t s = {.manual = true, .a = .2, .b = -.2};
+    assert(bp_bar_advance_observed(&s, 4.48, d, 15, wt, 1, steer, yaw,
+        -.01, 0, .00005, .02, true));
+    assert(s.a == .2 - .00005 && s.b == -.2 && s.steer == 0 && s.speed == 0);
+    s.b = yaw;
+    assert(!bp_bar_advance_observed(&s, 4.48, d, 15, wt, 1, steer, yaw,
+        .01, 0, 0, .02, true));
+    s.b = 0;
+    assert(!bp_bar_advance_observed(&s, 4.48, d, 15, wt, 1, steer, yaw,
+        NAN, 0, 0, .02, true));
+    puts("Manual hold: fixed anchor, creep, rearm, motion and joint limits passed");
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
+    hold_limits();
     trace_case(argv[1]);
     unsigned count = 0;
     const double bases[] = {10, 15.7368704081, 25};

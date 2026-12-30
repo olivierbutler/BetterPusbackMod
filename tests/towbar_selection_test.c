@@ -9,8 +9,8 @@
 #ifdef strlcpy
 #undef strlcpy
 #endif
-#include <acfutils/avl.h>
-#include <acfutils/helpers.h>
+#include "support/avl.h"
+#include "support/math_support.h"
 #include "driving.h"
 #include "towbar_kinematics.h"
 #include "towbar_selection_types.inc"

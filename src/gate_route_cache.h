@@ -2,9 +2,9 @@
 #define GATE_ROUTE_CACHE_H
 
 #include "airport_catalog.h"
-#include <acfutils/geom.h>
-#include <acfutils/list.h>
-#include <acfutils/types.h>
+#include "support/geom.h"
+#include "support/list.h"
+#include "support/base.h"
 
 #include "driving.h"
 
@@ -61,3 +61,5 @@ bool_t gate_route_cache_save(const gate_route_context_t *context,
 #endif
 
 #endif
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

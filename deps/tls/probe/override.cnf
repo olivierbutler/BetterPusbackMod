@@ -1,0 +1,11 @@
+# Test fixture only. Deliberately distinct TLS limits prove that OPENSSL_CONF
+# takes precedence over the compiled default. Never installed or packaged.
+openssl_conf = probe_init
+config_diagnostics = 1
+[probe_init]
+ssl_conf = probe_ssl
+[probe_ssl]
+system_default = probe_system_default
+[probe_system_default]
+MinProtocol = TLSv1.2
+MaxProtocol = TLSv1.2

@@ -19,8 +19,8 @@
 #ifndef    _WED2ROUTE_H_
 #define    _WED2ROUTE_H_
 
-#include <acfutils/avl.h>
-#include <acfutils/types.h>
+#include "support/avl.h"
+#include "support/base.h"
 
 #ifdef    __cplusplus
 extern "C" {
@@ -33,3 +33,5 @@ void xlate_wedroutes(void);
 #endif
 
 #endif    /* _WED2ROUTE_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

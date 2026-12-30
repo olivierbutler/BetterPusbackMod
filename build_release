@@ -15,26 +15,109 @@
 
 # Copyright 2022 Saso Kiselkov. All rights reserved.
 
-# Some Cleanup's
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+original_args=("$@")
+while getopts "fmtnh" o; do
+	case "$o" in
+	f|m|t|n) ;;
+	h) echo "Usage: $0 [-fmtnh] (macOS, always builds all three platforms)"
+	   echo 'BPB_DRY_RUN=1 prints the build and packaging plan without writing outputs.'
+	   echo 'BPB_PACKAGE_ARTIFACTS_ROOT=/absolute/triple-build validates packaging without a plugin build (fresh scratch checkout only).'
+	   exit 0 ;;
+	*) exit 1 ;;
+	esac
+done
+shift $((OPTIND - 1))
+if [[ $# -ne 0 ]]; then echo "Unexpected arguments: $*" >&2; exit 1; fi
+if [[ "${BPB_PUBLICATION:-0}" != 0 ]]; then
+	echo 'Public distribution is blocked pending license/source/relink review; this entry point is local-only.' >&2; exit 1
+fi
+if [[ "$(uname)" != Darwin ]]; then
+	echo 'A complete release requires a macOS host for all three fresh XPLs.' >&2; exit 1
+fi
+if [[ -n "${BPB_PACKAGE_ARTIFACTS_ROOT:-}" ]]; then
+	# Prebuilt validation is opt-in and requires a fresh scratch checkout.
+	if [[ "$BPB_PACKAGE_ARTIFACTS_ROOT" != /* ]]; then
+		echo 'Prebuilt packaging requires a separate scratch checkout and absolute artifact root' >&2; exit 1
+	fi
+fi
+cd "$SCRIPT_DIR"
 
 # Delivery File Name
-version=$(git describe --abbrev=0 --tags)
+export BPB_BUILD_VERSION="${BPB_BUILD_VERSION:-$(git describe --abbrev=0 --tags)}"
+version="$BPB_BUILD_VERSION"
+if [[ ! "$version" =~ ^[vV]?[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+	echo "Invalid release version: $version" >&2; exit 1
+fi
 version="${version//v/}"
 version="${version//V/}"
 
 ZIP_DELIVERY_FILE="BetterPushback_V${version}.zip"
 
-rm -rf BetterPushback_*.zip
-rm -rf mac_x64
-rm -rf win_x64
-rm -rf lin_x64
+for tool in xgettext msgcmp zip unzip python3; do
+	command -v "$tool" >/dev/null || { echo "Missing release tool: $tool" >&2; exit 1; }
+done
 
-CMAKE_OPTS_COMMON="-DCMAKE_BUILD_TYPE=Release"
+if [[ "${BPB_DRY_RUN:-0}" = 1 ]]; then
+	if [[ -n "${BPB_PACKAGE_ARTIFACTS_ROOT:-}" ]]; then
+		printf 'Would seed and strip three verified XPL copies from %s (no plugin build)\n' "$BPB_PACKAGE_ARTIFACTS_ROOT"
+	else
+		BPB_CROSS_ONLY=0 BPB_PACKAGE_DIR=.bpb-build/release.DRY_RUN/BetterPushback \
+			"$SCRIPT_DIR/build_xpl.sh" -f ${original_args[@]+"${original_args[@]}"}
+	fi
+	printf 'Would validate catalog keys in scratch, copy runtime assets and publish %s/{BetterPushback,%s}\n' \
+		"$SCRIPT_DIR" "$ZIP_DELIVERY_FILE"
+	exit 0
+fi
+# Build into a fresh merged package. Nothing is taken from a previous staged
+# BetterPushback directory, and a failed cross build cannot publish a release.
+mkdir -p .bpb-build
+release_work=$(mktemp -d .bpb-build/release.XXXXXX)
+PACKAGE_DIR="$release_work/BetterPushback"
+mkdir -p "$PACKAGE_DIR"
+package_only=0
+if [[ -n "${BPB_PACKAGE_ARTIFACTS_ROOT:-}" ]]; then
+	package_only=1
+	[[ ! -e BetterPushback && ! -e "$ZIP_DELIVERY_FILE" ]] || { echo 'Scratch package already exists' >&2; exit 1; }
+	for platform in mac_x64 win_x64 lin_x64; do
+		input="$BPB_PACKAGE_ARTIFACTS_ROOT/$platform/BetterPushback.xpl"
+		[[ ! -e "$platform" && -s "$input" ]] || { echo "Missing input or existing scratch output: $platform" >&2; exit 1; }
+		case "$platform" in
+		mac_x64) archs=$(lipo -archs "$input")
+			[[ "$archs" = 'x86_64 arm64' || "$archs" = 'arm64 x86_64' ]] ;;
+		win_x64) file -b "$input" | grep -Eq 'PE32\+.*DLL.*x86-64' ;;
+		lin_x64) file -b "$input" | grep -Eq 'ELF 64-bit.*shared object, x86-64' ;;
+		esac
+	done
+	for platform in mac_x64 win_x64 lin_x64; do
+		input="$BPB_PACKAGE_ARTIFACTS_ROOT/$platform/BetterPushback.xpl"
+		shasum -a 256 "$input" >> "$release_work/package-inputs.sha256"
+		mkdir -p "$release_work/inputs/$platform"
+		cp -p "$input" "$release_work/inputs/$platform/BetterPushback.xpl"
+		cmp "$input" "$release_work/inputs/$platform/BetterPushback.xpl"
+	done
+fi
+BPB_CROSS_ONLY=0 BPB_PACKAGE_ONLY="$package_only" BPB_PACKAGE_DIR="$PACKAGE_DIR" \
+	"$SCRIPT_DIR/build_xpl.sh" -f ${original_args[@]+"${original_args[@]}"}
+for platform in mac_x64 win_x64 lin_x64; do
+	if [[ ! -s "$PACKAGE_DIR/$platform/BetterPushback.xpl" ]]; then
+		echo "Missing fresh $platform XPL in $PACKAGE_DIR" >&2; exit 1
+	fi
+	cmp "$platform/BetterPushback.xpl" "$PACKAGE_DIR/$platform/BetterPushback.xpl"
+	printf '%s/BetterPushback.xpl\n' "$platform" >> "$release_work/runtime-files.txt"
+done
 
 DIST_FILES=(
     'BetterPushback_doors.cfg'					''
     'plg_exclude.cfg'					''
     'COPYING'					''
+    'README.md'                                ''
+    'USER_GUIDE.md'                            ''
+    'TELEMETRY.md'                             ''
+    'TOWBAR_DESIGN.md'                         ''
+    'data/fonts/ShareTechMono/OFL.txt'           ''
     'data/msgs/README.txt'			''
     'data/msgs/cc_aliases.cfg'			''
     'objects/tugs/LIVERIES_HOWTO.txt'		''
@@ -61,8 +144,10 @@ function install_xtra_file() {
 	if [[ "$DSTDIR" = "" ]]; then
 		DSTDIR="$(dirname "$FILE")"
 	fi
-	mkdir -p "BetterPushback/$DSTDIR"
-	$XFERCMD "$FILE" "BetterPushback/$DSTDIR/$TGTFILE"
+	mkdir -p "$PACKAGE_DIR/$DSTDIR"
+	$XFERCMD "$FILE" "$PACKAGE_DIR/$DSTDIR/$TGTFILE"
+	if [[ "$XFERCMD" = cp ]]; then cmp "$FILE" "$PACKAGE_DIR/$DSTDIR/$TGTFILE"; fi
+	printf '%s/%s\n' "$DSTDIR" "$TGTFILE" | sed 's|^\./||' >> "$release_work/runtime-files.txt"
 }
 
 function install_xtra_files() {
@@ -95,8 +180,8 @@ function install_audio_files() {
 		'start_tow.opus'
 		'winch.opus'
 	)
-	find data/msgs -type f -iname '*.opus' | while read; do
-		install_xtra_file "$REPLY" ""
+	find data/msgs -type f -iname '*.opus' -print0 | while IFS= read -r -d '' FILE; do
+		install_xtra_file "$FILE" ""
 	done
 }
 
@@ -124,44 +209,112 @@ function install_icon_files() {
 }
 
 function install_tug_files() {
-	FILES=( $( find objects/tugs/*.tug -type f \
+	find objects/tugs/*.tug -type f \
 	    '(' -iname '*.obj' -or -iname '*.cfg' -or -iname '*.wav' -or \
-	    -iname '*.opus' -or -iname '*.png' ')' ) )
-	for FILE in ${FILES[@]}; do
+	    -iname '*.opus' -or -iname '*.png' ')' -print0 | while IFS= read -r -d '' FILE; do
 		install_xtra_file "$FILE" ""
 	done
 }
 
 function install_po_files() {
-	xgettext --keyword=_ --language=C  -j -i -o data/po/strings.pot src/*.c
-	FILES=( $( find data/po -iname '*.po' ) )
-	for FILE in ${FILES[@]}; do
+	# Keep the existing extraction check, but never regenerate a tracked POT
+	# in place or silently accept new translation keys during packaging.
+	cp data/po/strings.pot "$release_work/strings.pot"
+	xgettext --keyword=_ --language=C -j -i -o "$release_work/strings.pot" src/*.c
+	msgcmp --no-fuzzy-matching --use-untranslated --use-fuzzy \
+	    data/po/strings.pot "$release_work/strings.pot"
+	msgcmp --no-fuzzy-matching --use-untranslated --use-fuzzy \
+	    "$release_work/strings.pot" data/po/strings.pot
+	find data/po -type f -iname '*.po' -print0 | while IFS= read -r -d '' FILE; do
 		install_xtra_file "$FILE" ""
 	done
 }
 
 function install_font_files() {
-	FILES=( $( find data/fonts -iname '*.otf' -or -iname '*.ttf' ) )
-	for FILE in ${FILES[@]}; do
+	find data/fonts -type f '(' -iname '*.otf' -or -iname '*.ttf' ')' -print0 | while IFS= read -r -d '' FILE; do
 		install_xtra_file "$FILE" ""
 	done
 }
 
 function install_override_files() {
-	FILES=( $( find objects/override -iname '*.acf' ) )
-	for FILE in ${FILES[@]}; do
+	find objects/override -type f -iname '*.acf' -print0 | while IFS= read -r -d '' FILE; do
 		install_xtra_file "$FILE" ""
 	done
 }
 
+function install_dependency_notices() {
+	local deps_root="${BPB_DEPS_ROOT:-$SCRIPT_DIR/.bpb-deps}"
+	local dir="$PACKAGE_DIR/licenses"
+	mkdir -p "$dir"
+	# The prefix was hash-verified by build_xpl.sh. Extract the actual license
+	# texts from those exact pinned source archives, not an online replacement.
+	while IFS='|' read -r archive member name; do
+		tar -xOf "$deps_root/sources/$archive" "$member" > "$dir/$name"
+		[[ -s "$dir/$name" ]]
+	done <<'EOF'
+openal-soft/openal-soft-1.21.0.tar.bz2|openal-soft-1.21.0/COPYING|OpenAL-Soft-1.21.0.txt
+opus/opusfile-0.7.tar.bz2|opusfile-0.7/COPYING|opusfile-0.7.txt
+opus/opus-1.2.1.tar.bz2|opus-1.2.1/COPYING|opus-1.2.1.txt
+opus/libogg-1.3.2.tar.bz2|libogg-1.3.2/COPYING|libogg-1.3.2.txt
+freetype/freetype-2.8.1.tar.bz2|freetype-2.8.1/docs/LICENSE.TXT|FreeType-2.8.1.txt
+freetype/freetype-2.8.1.tar.bz2|freetype-2.8.1/docs/FTL.TXT|FreeType-FTL.txt
+freetype/freetype-2.8.1.tar.bz2|freetype-2.8.1/docs/GPLv2.TXT|FreeType-GPLv2.txt
+libpng/libpng-1.6.40.tar.bz2|libpng-1.6.40/LICENSE|libpng-1.6.40.txt
+pcre2/pcre2-10.42.tar.bz2|pcre2-10.42/LICENCE|PCRE2-10.42.txt
+libxml2/libxml2-2.9.14.tar.bz2|libxml2-2.9.14/Copyright|libxml2-2.9.14.txt
+curl/curl-8.13.0.tar.bz2|curl-8.13.0/COPYING|curl-8.13.0.txt
+ssl/openssl-3.5.0.tar.bz2|openssl-3.5.0/LICENSE.txt|OpenSSL-3.5.0.txt
+zlib/zlib-1.3.1.tar.gz|zlib-1.3.1/LICENSE|zlib-1.3.1.txt
+glew/glew-1.13.0.tar.bz2|glew-1.13.0/LICENSE.txt|GLEW-1.13.0.txt
+cglm/cglm-0.7.9.tar.bz2|cglm-0.7.9/LICENSE|cglm-0.7.9.txt
+EOF
+	cp "$deps_root/sdk/4.1.1/license.txt" "$dir/X-Plane-SDK-4.1.1.txt"
+	cp "$deps_root/headers/mingw-std-threads/LICENSE" "$dir/mingw-std-threads.txt"
+	cp src/imgui/LICENSE.txt "$dir/ImGui.txt"
+	# ImGui embeds the MIT-licensed ProggyClean font (see imgui_draw.cpp).
+	sed 's/^Copyright (c) .*$/Copyright (c) 2004, 2005 Tristan Grimmer/' \
+		src/imgui/LICENSE.txt > "$dir/ProggyClean.txt"
+	grep -q '^Copyright (c) 2004, 2005 Tristan Grimmer$' "$dir/ProggyClean.txt"
+	cp src/ImgWindow/COPYING.md "$dir/ImgWindow.md"
+	cp src/font/LICENSE_Font-Awesome.txt "$dir/Font-Awesome.txt"
+	cp src/font/LICENSE_iconsFontAwesome5.h "$dir/IconFontCppHeaders.txt"
+	# The embedded TTF identifies Font Awesome 5.13.0 and its copyright holder.
+	# Reuse the complete, unchanged standard OFL 1.1 text; replace the unrelated
+	# Share Tech Mono copyright preamble with the embedded font's own notice.
+	{
+		printf '%s\n\n' 'Font Awesome 5 Free Solid (5.13.0)' 'Copyright (c) Font Awesome'
+		sed -n '/^SIL OPEN FONT LICENSE Version 1.1/,$p' data/fonts/ShareTechMono/OFL.txt
+	} > "$dir/Font-Awesome-OFL.txt"
+	sed -n '1,/^ \*\//p' src/support/minimp3.c > "$dir/minimp3-source-notice.txt"
+	cp src/support/LICENSE-LGPL-2.1.txt "$dir/LGPL-2.1.txt"
+	printf '%s  %s\n' dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551 "$dir/LGPL-2.1.txt" | shasum -a 256 -c
+	# This is an inventory for local validation, not a distribution clearance.
+	printf '%s\n' \
+		'# Third-party notices - private validation, not cleared for distribution' '' \
+		'BPB and extracted support code: CDDL 1.0 (COPYING). Preserve individual' \
+		'CDDL, X-RAAS and Sun/Oracle notices and author provenance in corresponding source.' '' \
+		'Exact dependency versions and license texts are in licenses/; the X-Plane SDK' \
+		'is 4.1.1. GLEW-MX carries the pinned GL 4.6 overlay and platform patches.' \
+		'Portions of BetterPushback are based on the work of the FreeType Team' \
+		'(FreeType 2.8.1, FreeType License; https://freetype.org/).' \
+		'MinGW-std-threads: commit 6c2061b7da41d6aa1b2162ff4383ec3ece864bc6.' '' \
+		'OpenAL Soft is LGPL version 2 or later; the embedded minimp3 decoder is' \
+		'LGPL 2.1 or later (Fabrice Bellard and Martin J. Fiedler).' \
+		'Corresponding source and relink materials are separate companion archives:' \
+		"BetterPushback_V${version}_source.zip and BetterPushback_V${version}_relink.zip." \
+		'Obtain both alongside the matching binary release; see their manifests and README.' \
+		'They permit modification and relinking of the LGPL components for personal use,' \
+		'including reverse engineering for debugging such changes.' '' \
+		'Share Tech Mono OFL and wing walker attribution accompany their assets.' \
+		'Aileron Regular: Sora Sagano, No Rights Reserved; https://dotcolon.net/fonts/aileron/.' \
+		'TEVY tractor: tevy.dev, CC0 1.0; adapted AST-3F driver artwork by Saso Kiselkov,' \
+		'retained original BPB CDDL 1.0 attribution.' '' \
+		'PUBLICATION BLOCKED until companion packages are verified for this exact build' \
+		'and the inherited tug-sound redistribution permission is resolved. FlightFactor' \
+		'SharedValue.h is an external API build input, not included in the companion archives.' \
+		> "$PACKAGE_DIR/THIRD_PARTY_NOTICES.md"
+}
 
-rm -rf BetterPushback
-mkdir -p BetterPushback
-
-set -e
-
-set -- -f
-source ./build_xpl.sh 
 
 install_xtra_files
 install_po_files
@@ -170,5 +323,60 @@ install_icon_files
 install_tug_files
 install_override_files
 install_font_files
+install_dependency_notices
 
-set +e
+# Check the complete staging manifest, rather than trusting a successful zip.
+# Notice files are new explicit package inputs, not an inherited old package.
+( cd "$PACKAGE_DIR" && find licenses -type f -print && printf '%s\n' THIRD_PARTY_NOTICES.md ) >> "$release_work/runtime-files.txt"
+LC_ALL=C sort -u "$release_work/runtime-files.txt" > "$release_work/expected-files.txt"
+( cd "$PACKAGE_DIR" && find . -type f -print | sed 's|^\./||' | LC_ALL=C sort ) > "$release_work/actual-files.txt"
+cmp "$release_work/expected-files.txt" "$release_work/actual-files.txt"
+( cd "$PACKAGE_DIR" && while IFS= read -r file; do shasum -a 256 "$file"; done ) \
+	< "$release_work/actual-files.txt" > "$release_work/package-files.sha256"
+
+# Retain the existing package/ZIP paths and version naming. Create the ZIP
+# from only the fresh package, never update an old archive in place.
+( cd "$release_work" && zip -qXr "$ZIP_DELIVERY_FILE" BetterPushback && unzip -tq "$ZIP_DELIVERY_FILE" )
+unzip -Z1 "$release_work/$ZIP_DELIVERY_FILE" | awk '!/\/$/ {sub(/^BetterPushback\//, ""); print}' | \
+	LC_ALL=C sort > "$release_work/zip-files.txt"
+cmp "$release_work/expected-files.txt" "$release_work/zip-files.txt"
+# Check ZIP payload bytes against the SHA-256 manifest, not just CRC/names.
+python3 - "$release_work/package-files.sha256" "$release_work/$ZIP_DELIVERY_FILE" <<'PY'
+import hashlib
+import sys
+import zipfile
+
+with open(sys.argv[1], encoding="utf-8") as manifest, zipfile.ZipFile(sys.argv[2]) as archive:
+    for line in manifest:
+        digest, name = line.rstrip("\n").split("  ", 1)
+        with archive.open("BetterPushback/" + name) as payload:
+            actual = hashlib.sha256(payload.read()).hexdigest()
+        if actual != digest:
+            raise SystemExit("ZIP payload mismatch: " + name)
+print("ZIP SHA-256 payload verification passed")
+PY
+
+publish_local_package() {
+	local previous="$release_work/previous"
+	local zip_stage="$release_work/$ZIP_DELIVERY_FILE"
+	mkdir "$previous"
+	# Keep both previous outputs together. Move back on any partial failure;
+	# leave the new candidate in scratch, never delete either package.
+	if [[ -e BetterPushback ]]; then mv BetterPushback "$previous/" || return 1; fi
+	if [[ -e "$ZIP_DELIVERY_FILE" ]] && ! mv "$ZIP_DELIVERY_FILE" "$previous/"; then
+		if [[ -e "$previous/BetterPushback" ]]; then mv "$previous/BetterPushback" BetterPushback || return 1; fi
+		return 1
+	fi
+	if mv "$PACKAGE_DIR" BetterPushback; then
+		if mv "$zip_stage" "$ZIP_DELIVERY_FILE"; then return 0; fi
+		mv BetterPushback "$PACKAGE_DIR" || { echo "Rollback failed: inspect $release_work" >&2; return 1; }
+	fi
+	if [[ -e "$previous/BetterPushback" ]]; then mv "$previous/BetterPushback" BetterPushback || return 1; fi
+	if [[ -e "$previous/$ZIP_DELIVERY_FILE" ]]; then mv "$previous/$ZIP_DELIVERY_FILE" "$ZIP_DELIVERY_FILE" || return 1; fi
+	return 1
+}
+publish_local_package
+echo "Package: $SCRIPT_DIR/BetterPushback"
+echo "Archive: $SCRIPT_DIR/$ZIP_DELIVERY_FILE"
+echo "Any previous package retained under $SCRIPT_DIR/$release_work/previous"
+echo 'LOCAL VALIDATION ONLY: public distribution remains blocked pending license/source/relink review.'

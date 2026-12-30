@@ -6,7 +6,8 @@
 #ifdef strlcpy
 #undef strlcpy
 #endif
-#include <acfutils/helpers.h>
+#include "support/math_support.h"
+#include <XPLMUtilities.h>
 #include "driving.h"
 #include "gate_route_cache.h"
 

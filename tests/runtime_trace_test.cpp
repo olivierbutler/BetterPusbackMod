@@ -4,7 +4,7 @@
 #include <cstring>
 #include <thread>
 #if defined(__MINGW32__) && !defined(_GLIBCXX_HAS_GTHREADS)
-#include "../../libacfutils/mingw-std-threads/mingw.thread.h"
+#include <mingw.thread.h>
 #endif
 #include <cstdlib>
 

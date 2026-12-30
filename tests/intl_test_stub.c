@@ -1,6 +1,6 @@
 #include <string.h>
 
-#include <acfutils/intl.h>
+#include "support/translate.h"
 
 #include "intl_test_stub.h"
 

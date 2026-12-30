@@ -1,7 +1,7 @@
 /* CDDL-1.0; see the project's LICENSE. */
 #include "airport_catalog/catalog_owner.hpp"
 
-#include <acfutils/geom.h>
+#include "support/geom.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -288,3 +288,5 @@ void bp_airport_catalog_destroy(bp_airport_catalog_t *db)
 {
     delete db;
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

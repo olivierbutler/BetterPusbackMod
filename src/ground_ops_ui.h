@@ -5,7 +5,7 @@
 #ifndef _GROUND_OPS_UI_H_
 #define _GROUND_OPS_UI_H_
 
-#include <acfutils/types.h>
+#include "support/base.h"
 
 #include "ground_ops_window_state.h"
 
@@ -34,3 +34,5 @@ void ground_ops_ui_resume_after_planner(void);
 #endif
 
 #endif /* _GROUND_OPS_UI_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

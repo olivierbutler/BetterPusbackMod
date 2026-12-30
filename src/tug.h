@@ -22,10 +22,10 @@
 #include <XPLMInstance.h>
 #include <XPLMScenery.h>
 
-#include <acfutils/avl.h>
-#include <acfutils/dr.h>
-#include <acfutils/geom.h>
-#include <acfutils/wav.h>
+#include "support/avl.h"
+#include "support/dataref.h"
+#include "support/geom.h"
+#include "support/audio.h"
 
 #include "driving.h"
 /* BP_TOWBAR_BEGIN */
@@ -268,3 +268,5 @@ void tug_set_lift_in_transit(bool_t flag);
 #endif
 
 #endif    /* _TUG_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

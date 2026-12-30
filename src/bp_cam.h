@@ -22,9 +22,9 @@
 #include <XPLMDisplay.h>
 #include <XPLMUtilities.h>
 
-#include <acfutils/geom.h>
-#include <acfutils/glew.h>
-#include <acfutils/types.h>
+#include "support/geom.h"
+#include "support/glew.h"
+#include "support/base.h"
 
 #ifdef    __cplusplus
 extern "C" {
@@ -94,3 +94,5 @@ void eye_track_fini(void);
 #endif
 
 #endif    /* _BP_CAM_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

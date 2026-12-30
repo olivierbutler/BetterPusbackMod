@@ -21,10 +21,10 @@
 #include <XPLMDisplay.h>
 #include <XPLMProcessing.h>
 
-#include <acfutils/conf.h>
-#include <acfutils/log.h>
-#include <acfutils/time.h>
-#include <acfutils/intl.h>
+#include "support/config.h"
+#include "support/base.h"
+#include "support/clock.h"
+#include "support/translate.h"
 
 #include "ImgWindow/xp_img_window.h"
 #include "bp.h"
@@ -2232,3 +2232,5 @@ ground_ops_ui_resume_after_planner(void)
         XPLMScheduleFlightLoop(manager_loop, -1.0f, 1);
     logMsg(BP_INFO_LOG "Ground Ops UI restored after planner close");
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

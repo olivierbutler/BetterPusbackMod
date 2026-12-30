@@ -5,7 +5,7 @@
 #ifndef _UI_RUNTIME_H_
 #define _UI_RUNTIME_H_
 
-#include <acfutils/types.h>
+#include "support/base.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,3 +20,5 @@ bool_t bp_ui_runtime_is_initialized(void);
 #endif
 
 #endif /* _UI_RUNTIME_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

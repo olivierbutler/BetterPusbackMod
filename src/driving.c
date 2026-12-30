@@ -28,9 +28,11 @@
 #include <errno.h>
 #include <float.h>
 
-#include <acfutils/helpers.h>
-#include <acfutils/math.h>
-#include <acfutils/safe_alloc.h>
+#include "support/fs.h"
+#include "support/string_support.h"
+#include "support/parser.h"
+#include "support/math_support.h"
+#include "support/base.h"
 
 #include <XPLMGraphics.h>
 #include <XPLMScenery.h>
@@ -1354,3 +1356,5 @@ route_table_destroy(avl_tree_t *route_table) {
         route_free(r);
     avl_destroy(route_table);
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

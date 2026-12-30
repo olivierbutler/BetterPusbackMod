@@ -22,10 +22,9 @@
 #include <XPLMProcessing.h>
 #include <XPLMScenery.h>
 
-#include <acfutils/assert.h>
-#include <acfutils/geom.h>
-#include <acfutils/math.h>
-#include <acfutils/safe_alloc.h>
+#include "support/base.h"
+#include "support/geom.h"
+#include "support/math_support.h"
 
 #include "wing_walker.h"
 #include "wing_walker_logic.h"
@@ -906,3 +905,5 @@ wing_walker_shutdown(void)
     sim_time = sim_paused = NULL;
     view_x = view_z = view_heading = view_fov = NULL;
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

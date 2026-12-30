@@ -6,7 +6,7 @@
 #include "ui_runtime.h"
 #include "xplane.h"
 
-#include <acfutils/log.h>
+#include "support/base.h"
 
 static bool_t initialized = B_FALSE;
 
@@ -40,3 +40,5 @@ bp_ui_runtime_is_initialized(void)
 {
     return (initialized);
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

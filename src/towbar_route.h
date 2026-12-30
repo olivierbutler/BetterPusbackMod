@@ -3,7 +3,7 @@
 
 #include "driving.h"
 #include "towbar_kinematics.h"
-#include <acfutils/math.h>
+#include "support/math_support.h"
 
 /* In forward motion lead the aircraft from the tractor, rather than
  * feeding the reactive aircraft steering command into an inverse system.
@@ -77,3 +77,5 @@ bp_bar_forward_curvature(const list_t *route, vect2_t main, double hdg,
 }
 
 #endif
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

@@ -24,3 +24,6 @@ Dockerfile.linux
 docker-compose.yml
 Dockerfile.windows
 build_xpl_ob.sh
+.bpb-build/
+.bpb-deps/
+__pycache__/

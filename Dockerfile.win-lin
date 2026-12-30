@@ -1,39 +1,28 @@
-#FROM --platform=linux/amd64 debian:bullseye
-FROM --platform=linux/amd64 debian:bookworm
-# Set noninteractive mode for apt
+# Source recipe for the reviewed Ubuntu 22.04 compiler profile. The actual
+# qualified build uses the archived image ID documented in deps/REBUILD.md, not a freshly
+# resolved apt image. A historical base/apt snapshot is still required for
+# bit-identical recreation (see deps/toolchain-packages.tsv and REBUILD.md).
+FROM --platform=linux/amd64 ubuntu:22.04
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN rm -rf /usr/share/man/* \
- && echo 'path-exclude /usr/share/man/*' > /etc/dpkg/dpkg.cfg.d/exclude_manpages
- 
-# Install base system and cross-compilation dependencies
-RUN apt-get update && apt-get install -y \
-    build-essential \
-    cmake \
-    zip \
-    gettext \
-    git \
-    libgl1-mesa-dev \
-    qt5-qmake \
-    qtbase5-dev \
-    mingw-w64 \
-    gcc-mingw-w64-x86-64-posix \
-    g++-mingw-w64-x86-64-posix \
-    libz-mingw-w64-dev \
-    pkg-config \
-    libasound2-dev \
-    portaudio19-dev \
-    libpulse-dev \
-    libsoundio-dev \
-    libx11-dev \
-    libxcursor-dev \
+# Build only the plugin against the independently provisioned static prefix.
+# No Qt/qmake or third-party dependency build stage is required.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc=4:11.2.0-1ubuntu1 g++=4:11.2.0-1ubuntu1 \
+    gcc-11=11.4.0-1ubuntu1~22.04.3 g++-11=11.4.0-1ubuntu1~22.04.3 \
+    make=4.3-4.1build1 cmake=3.22.1-1ubuntu1.22.04.2 \
+    binutils-mingw-w64-x86-64=2.38-3ubuntu1+9build1 \
+    gcc-mingw-w64-x86-64-win32=10.3.0-14ubuntu1+24.3 \
+    g++-mingw-w64-x86-64-win32=10.3.0-14ubuntu1+24.3 \
+    mingw-w64-x86-64-dev=8.0.0-1 \
+    libgl1-mesa-dev=23.2.1-1ubuntu3.1~22.04.3 \
+    libx11-dev=2:1.7.5-1ubuntu0.3 libxcursor-dev=1:1.2.0-2build4 \
+    python3=3.10.6-1~22.04.1 pkg-config=0.29.2-1ubuntu3 \
+    gettext=0.21-4ubuntu4 zip=3.0-12build2 unzip=6.0-26ubuntu3.2 \
     && rm -rf /var/lib/apt/lists/*
 
-# Make sure we use the POSIX variant by default
-#RUN update-alternatives \
-#    --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix && \
-#    update-alternatives \
-#    --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+RUN update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-win32 \
+    && update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-win32
 
-WORKDIR /xpl_dev
+WORKDIR /work/BetterPusbackMod-main
 

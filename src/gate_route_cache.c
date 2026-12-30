@@ -11,8 +11,11 @@
 #include <windows.h>
 #endif
 
-#include <acfutils/helpers.h>
-#include <acfutils/safe_alloc.h>
+#include "support/fs.h"
+#include "support/math_support.h"
+#include "support/string_support.h"
+#include "support/parser.h"
+#include "support/base.h"
 
 #include "gate_route_math.h"
 #include "xplane.h"
@@ -776,3 +779,5 @@ gate_route_cache_save(const gate_route_context_t *context, unsigned slot,
     free(filename);
     return result;
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

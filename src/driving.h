@@ -26,9 +26,9 @@
 #ifndef    _DRIVING_H_
 #define    _DRIVING_H_
 
-#include <acfutils/avl.h>
-#include <acfutils/list.h>
-#include <acfutils/geom.h>
+#include "support/avl.h"
+#include "support/list.h"
+#include "support/geom.h"
 #include "motion_envelope.h"
 #include "pushback_speed.h"
 
@@ -213,3 +213,5 @@ bool_t route_table_store(avl_tree_t *route_table, const char *filename);
 #endif
 
 #endif    /* _DRIVING_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

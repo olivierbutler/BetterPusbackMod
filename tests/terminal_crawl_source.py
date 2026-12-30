@@ -1,10 +1,11 @@
 """Remove only the reviewed 2x terminal alignment changes from frozen comparisons."""
 from pathlib import Path
 from towbar_finish_source import without_towbar_finish
+from wing_walker_source import without_wing_walker
 
 
 def without_terminal_crawl(path, source):
-    source = without_towbar_finish(source)
+    source = without_towbar_finish(without_wing_walker(path, source))
     if Path(path).name != "bp.c":
         return source
     for block, count in (

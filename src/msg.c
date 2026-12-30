@@ -21,15 +21,16 @@
 
 #include <XPLMUtilities.h>
 
-#include <acfutils/assert.h>
-#include <acfutils/crc64.h>
-#include <acfutils/dr.h>
-#include <acfutils/helpers.h>
-#include <acfutils/icao2cc.h>
-#include <acfutils/intl.h>
-#include <acfutils/log.h>
-#include <acfutils/time.h>
-#include <acfutils/wav.h>
+#include "support/base.h"
+#include "support/rng.h"
+#include "support/dataref.h"
+#include "support/fs.h"
+#include "support/string_support.h"
+#include "support/parser.h"
+#include "support/icao_locale.h"
+#include "support/translate.h"
+#include "support/clock.h"
+#include "support/audio.h"
 
 #include "cfg.h"
 #include "msg.h"
@@ -361,3 +362,5 @@ msg_get_caption_state(msg_caption_state_t *state)
     else
         caption_issued = B_FALSE;
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

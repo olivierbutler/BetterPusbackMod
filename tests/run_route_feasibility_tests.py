@@ -8,11 +8,12 @@ import sys
 import tempfile
 
 import run_pushback_speed_tests as fixture
-from route_feasibility_source import DELTA, without_route_feasibility
 from manual_towbar_source import without_manual_towbar
+from route_feasibility_source import DELTA, catalog_ids, without_route_feasibility
+from p5_product_projection import reverse_p5
 
 repo = Path(__file__).resolve().parents[1]
-lib = repo.parent / 'libacfutils'
+deps = fixture.deps
 driving = (repo / 'src/driving.c').read_text()
 controller = (repo / 'src/bp.c').read_text()
 camera = (repo / 'src/bp_cam.c').read_text()
@@ -20,8 +21,7 @@ xplane = (repo / 'src/xplane.c').read_text()
 for name in DELTA:
     before = subprocess.check_output(['git', 'show',
         f'543cecd8fc60ba2babdafe6af788e2a20078c535:src/{name}'], cwd=repo, text=True)
-    assert without_route_feasibility(name,
-        without_manual_towbar(name, (repo / 'src' / name).read_text())) == before, name
+    assert without_route_feasibility(name, without_manual_towbar(name, reverse_p5(name, (repo / 'src' / name).read_text()))) == before, name
 message = re.search(r'const char \*\nbp_route_infeasible_message\(void\) \{[^}]+\}', controller).group()
 close = fixture.function(camera, 'bp_cam_close')
 guard = close[close.index('    /* Reject acceptance'):close.index('    if (bp_floop_nightlamp')]
@@ -42,8 +42,8 @@ assert abort.index('slave_mode = B_FALSE') < abort.index('bp_done_notify()')
 assert 'coupled_state_change()' not in abort
 notify = fixture.function(xplane, 'bp_planner_cancel_notify')
 assert 'start_after_cam = B_FALSE' in notify and 'enable_menu_items()' in notify
-catalog = re.sub(r'"\n[ \t]*"', '', (repo / 'data/po/strings.pot').read_text())
-assert 'Pushback route is too tight for the current steering limits. Please replan.' in catalog
+assert 'Pushback route is too tight for the current steering limits. Please replan.' in \
+    catalog_ids(repo / 'data/po/strings.pot')
 
 with tempfile.TemporaryDirectory(prefix='bpb-route-feasibility-') as tmp:
     tmp = Path(tmp)
@@ -60,11 +60,10 @@ with tempfile.TemporaryDirectory(prefix='bpb-route-feasibility-') as tmp:
         '-DDEBUG', '-D_GNU_SOURCE', f'-DAPL={int(sys.platform == "darwin")}',
         '-DIBM=0', f'-DLIN={int(sys.platform != "darwin")}',
         '-DXPLM200=1', '-DXPLM300=1', '-DXPLM400=1',
-        f'-I{repo / "src"}', f'-I{lib / "src"}', f'-I{lib / "SDK/CHeaders/XPLM"}', f'-I{tmp}',
-        str(repo / 'tests/route_feasibility_test.c'), str(lib / 'src/list.c'),
+        f'-I{repo / "src"}', f'-I{deps / "sdk/4.1.1/CHeaders/XPLM"}', f'-I{tmp}',
+        str(repo / 'tests/route_feasibility_test.c'), str(repo / 'src/support/list.c'),
         '-lm', '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
-    # The movement fixture handles non-pointer return types.
     parse = fixture.function(driving.replace('static avl_tree_t *\nroutes_load(',
         'static route_table_ptr_t\nroutes_load(', 1), 'routes_load')
     (tmp / 'route_cache_parse.inc').write_text(parse.replace('route_table_ptr_t', 'avl_tree_t *', 1))

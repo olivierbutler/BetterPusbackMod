@@ -23,8 +23,10 @@
  * Copyright 2017 Saso Kiselkov. All rights reserved.
  */
 
-#include <acfutils/assert.h>
-#include <acfutils/helpers.h>
+#include "support/base.h"
+#include "support/fs.h"
+#include "support/string_support.h"
+#include "support/parser.h"
 
 #include "xplane.h"
 #include "text_rendering.h"
@@ -156,3 +158,5 @@ ft_err2str(FT_Error err)
 			return (ft_errors[i].err_msg);
 	return (NULL);
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

@@ -19,7 +19,7 @@
 #ifndef    _FF_A320_INTF_H_
 #define    _FF_A320_INTF_H_
 
-#include <acfutils/types.h>
+#include "support/base.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -34,3 +34,5 @@ void ff_a320_intf_fini(void);
 #endif
 
 #endif    /* _FF_A320_INTF_H_ */
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

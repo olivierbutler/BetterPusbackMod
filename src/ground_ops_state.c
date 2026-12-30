@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <acfutils/intl.h>
+#include "support/translate.h"
 #include "ground_ops_state.h"
 
 static const char *const stage_names[GROUND_OPS_STAGE_COUNT] = {
@@ -691,3 +691,5 @@ ground_ops_state_get(const ground_ops_state_t *state)
         return (NULL);
     return (&state->snapshot);
 }
+
+/* P5 include/diagnostic adaptation by wahltho (2026). */

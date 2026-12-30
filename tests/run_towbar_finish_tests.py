@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the actual towbar route, pin, force and stopping owners on the host."""
 import os
-import sys
 from pathlib import Path
 import subprocess
 import tempfile
@@ -55,11 +54,11 @@ with tempfile.TemporaryDirectory(prefix='bpb-finish-') as name:
     exe = tmp / 'finish'
     subprocess.run([os.environ.get('CC', 'cc'), '-std=c99', '-O2', '-Wall', '-Wextra',
         '-Werror', '-Wno-unused-function', '-Wno-unused-variable',
-        '-DDEBUG', '-D_GNU_SOURCE', f"-DAPL={int(sys.platform == 'darwin')}",
-        '-DIBM=0', f"-DLIN={int(sys.platform != 'darwin')}", '-DXPLM200=1',
+        '-DDEBUG', '-D_GNU_SOURCE', *fixture.platform_flags, '-DXPLM200=1',
         '-DXPLM300=1', '-DXPLM400=1', '-DSTEERING_FIXED=1', '-DFROZEN=0',
         '-DBP_ENABLE_RUNTIME_TELEMETRY=1', f'-I{tmp}', f'-I{src}', f'-I{tests}',
-        f"-I{fixture.lib / 'src'}", f"-I{fixture.lib / 'SDK/CHeaders/XPLM'}",
-        str(tests / 'towbar_finish_test.c'), str(fixture.lib / 'src/list.c'),
+        f"-I{fixture.deps / 'sdk/4.1.1/CHeaders/XPLM'}",
+        str(tests / 'towbar_finish_test.c'),
+        *(str(fixture.support / (s + '.c')) for s in ('list', 'geom', 'math_support', 'strings')),
         '-lm', '-o', str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
