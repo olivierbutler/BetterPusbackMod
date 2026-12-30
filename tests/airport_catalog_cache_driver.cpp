@@ -2,6 +2,7 @@
 #include "../src/airport_catalog/cache_store.hpp"
 #include "../src/airport_catalog/input_plan.hpp"
 #include "../src/airport_catalog/source_io.hpp"
+#include "../src/airport_catalog/cache_files.hpp"
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
@@ -126,6 +127,62 @@ void content_identity_tests()
     assert(!changed.matches_cache(saved));
     std::cout << "Cache reuse vs sealed metadata identity passed" << std::endl;
 }
+
+#ifdef _WIN32
+int cache_files_test(const std::string &operation, const std::string &target)
+{
+    using namespace bpapt::cache_detail;
+    std::string path;
+    if (!std::getline(std::cin, path)) return 99;
+    Root root = resolve_root(path);
+    const Bytes sample = {1, 2, 3};
+    const bool stale = operation == "stale-root";
+    if (stale) root.identity += "-stale";
+    std::string expected;
+    if (operation == "reparse") {
+        expected = "unsafe cache object (type, hardlink or reparse point): " + join(root.path, target);
+    } else if (!target.empty()) {
+        const std::string object = join(root.path, target);
+        // Isolate READ_CONTROL from ordinary directory listing or file reads.
+        // FILE_READ_DATA and FILE_LIST_DIRECTORY share the same access bit.
+        const DWORD data = FILE_READ_DATA | FILE_READ_ATTRIBUTES;
+        const std::wstring native = wide_path(object);
+        const auto open = [&](DWORD access) {
+            return CreateFileW(native.c_str(), access,
+                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        };
+        CacheHandle ordinary(open(data));
+        if (!ordinary.valid()) return 4;
+        ordinary.finish();
+        const HANDLE handle = open(READ_CONTROL);
+        const DWORD code = GetLastError();
+        CacheHandle denied(handle);
+        if (denied.valid() || code != ERROR_ACCESS_DENIED) return 5;
+        expected = ": " + object + " (Windows error 5)";
+    }
+    try {
+        CacheFiles files(root);
+        const Bytes loaded = files.load();
+        if (operation == "seed") {
+            if (!loaded.empty() || files.stage(sample) != sample) return 3;
+            files.publish(false, [] { return true; });
+            return 0;
+        }
+        if (operation == "reload") return loaded == sample ? 0 : 3;
+    } catch (const std::runtime_error &e) {
+        const std::string error = e.what();
+        std::cout << "ERROR " << error << std::endl;
+        if (stale) return error == "cache root changed before lock: " + root.path ? 0 : 6;
+        if (operation == "reparse") return error == expected ? 0 : 6;
+        if (operation != "reject" || expected.empty()) return 6;
+        return error.size() > expected.size() &&
+            error.compare(error.size() - expected.size(), expected.size(), expected) == 0
+            ? 0 : 6;
+    }
+    return 7;
+}
+#endif
 }
 
 namespace bpapt {
@@ -148,6 +205,26 @@ int main(int argc, char **argv)
     if (argc == 2 && std::string(argv[1]) == "path-tests") {
         path_tests();
         content_identity_tests();
+#ifndef _WIN32
+        using namespace bpapt::cache_detail;
+        struct stat foreign = {};
+        foreign.st_uid = geteuid() == 0 ? 1 : 0;
+        foreign.st_mode = S_IFDIR | 0755;
+        check_stat(foreign, CacheObject::shared_directory, "Output");
+        const auto reject = [&](CacheObject role) {
+            try {
+                check_stat(foreign, role, "private");
+            } catch (const std::runtime_error &e) {
+                return std::string(e.what()) == "cache owner is not current user: private";
+            }
+            return false;
+        };
+        if (!reject(CacheObject::private_directory)) return 6;
+        foreign.st_mode = S_IFREG | 0600;
+        foreign.st_nlink = 1;
+        if (!reject(CacheObject::file)) return 6;
+        std::cout << "POSIX shared and private ownership policy passed" << std::endl;
+#endif
         return 0;
     }
     if (argc == 2 && std::string(argv[1]) == "change-token") {
@@ -160,6 +237,24 @@ int main(int argc, char **argv)
         return 0;
     }
 #if defined(_WIN32)
+    if (argc == 4 && std::string(argv[1]) == "cache-files")
+        return cache_files_test(argv[2], argv[3]);
+    if (argc == 2 && std::string(argv[1]) == "owner-errors") {
+        using namespace bpapt::cache_detail;
+        const auto expect = [](DWORD result, bool has_owner, const char *message) {
+            try {
+                check_owner_result("test-path", result, has_owner, false);
+            } catch (const std::runtime_error &e) {
+                return std::string(e.what()) == message;
+            }
+            return false;
+        };
+        check_owner_result("test-path", ERROR_SUCCESS, true, true);
+        if (!expect(ERROR_ACCESS_DENIED, false, "read cache owner: test-path (Windows error 5)") ||
+            !expect(ERROR_SUCCESS, false, "missing cache owner SID: test-path") ||
+            !expect(ERROR_SUCCESS, true, "cache owner is not current user: test-path")) return 6;
+        return 0;
+    }
     if (argc == 2 && (std::string(argv[1]) == "metadata-probe" ||
         std::string(argv[1]) == "metadata-probe-denied")) {
         using namespace bpapt::cache_detail;
