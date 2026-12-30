@@ -762,19 +762,17 @@ walker_departure_paths(const wing_walker_anchor_t *anchor, const tug_t *tug,
 static void
 walker_plan_exit(wing_walker_t *w, const tug_t *tug, bool_t tug_right)
 {
-    const double length[] = {WING_WALKER_EXIT_METERS, WING_WALKER_ENTRY_METERS};
-    int paths[] = {-1, -1};
-    /* Prefer the side announced by the crew. Never walk through a returning
-     * vehicle or over a known discontinuity just to reach that side. */
+    const double lengths[] = {WING_WALKER_EXIT_METERS, WING_WALKER_ENTRY_METERS};
+    /* Prefer the announced side only among safe paths of the same length. */
     const int preferred = tug_right ? 1 : -1;
-    for (int i = 0; i < 2; i++) {
-        const int side = i ? -preferred : preferred;
-        for (int j = 0; j < 2; j++) {
-            if (paths[j] < 0)
-                paths[j] = walker_departure_paths(&w->anchor, tug, length[j]);
-            if ((paths[j] & (side > 0 ? EXIT_RIGHT : EXIT_LEFT)) &&
-                walker_ground_path(w, &w->anchor, side, length[j])) {
-                w->motion.exit_length = length[j];
+    for (int j = 0; j < 2; j++) {
+        const double length = lengths[j];
+        const int paths = walker_departure_paths(&w->anchor, tug, length);
+        for (int i = 0; i < 2; i++) {
+            const int side = i ? -preferred : preferred;
+            if ((paths & (side > 0 ? EXIT_RIGHT : EXIT_LEFT)) &&
+                walker_ground_path(w, &w->anchor, side, length)) {
+                w->motion.exit_length = length;
                 w->motion.side = side;
                 w->can_park = true;
                 return;
