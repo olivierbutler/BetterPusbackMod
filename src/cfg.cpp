@@ -940,7 +940,29 @@ void SettingsWindow::drawInterfaceModeToggle(const char *id) {
   // Left = Magic Squares (legacy), Right = Ground Operations (preserving exact mode semantics)
   bool isGroundOps = !bp_interface_mode_uses_legacy_magic_squares(
       static_cast<bp_interface_mode_t>(pushback_interface_mode));
+  const ImVec4 &txtCol = ImGui::GetStyle().Colors[ImGuiCol_Text];
+  const bool isLight =
+      (0.2126f * txtCol.x + 0.7152f * txtCol.y + 0.0722f * txtCol.z) < 0.45f;
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+  // Crisp high-contrast segmented switch: vivid cobalt active pill + bright white text,
+  // readable (non-disabled-looking) inactive half with clean hover feedback.
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive,
+                        isLight ? ImVec4(0.12f, 0.44f, 0.86f, 1.0f)
+                                : ImVec4(0.16f, 0.48f, 0.84f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
+                        isLight ? ImVec4(0.44f, 0.64f, 0.90f, 1.0f)
+                                : ImVec4(0.24f, 0.44f, 0.72f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_FrameBg,
+                        isLight ? ImVec4(0.88f, 0.90f, 0.94f, 1.0f)
+                                : ImVec4(0.15f, 0.17f, 0.21f, 0.95f));
+  ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_TextDisabled,
+                        isLight ? ImVec4(0.12f, 0.16f, 0.22f, 1.0f)
+                                : ImVec4(0.82f, 0.86f, 0.92f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_Border,
+                        isLight ? ImVec4(0.58f, 0.65f, 0.76f, 0.90f)
+                                : ImVec4(0.42f, 0.50f, 0.64f, 0.75f));
   if (ImGui::ToggleButtons(id, &isGroundOps, _("Magic Squares (legacy)"),
                            _("Ground Operations"))) {
     bp_interface_mode_t requested = isGroundOps
@@ -953,7 +975,8 @@ void SettingsWindow::drawInterfaceModeToggle(const char *id) {
     }
     pushback_interface_list.selected = pushback_interface_mode;
   }
-  ImGui::PopStyleVar();
+  ImGui::PopStyleColor(6);
+  ImGui::PopStyleVar(2);
   Tooltip(_(pushback_interface_tooltip));
 }
 
@@ -1266,13 +1289,19 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::EndTable();
       }
 
-      // Ground Operations panel controls (dimmed when Magic Squares (legacy) is active below)
+      // Ground Operations panel controls (dimmed when Magic Squares (legacy) is active below).
+      // Use exact analytical height so Frame 1 renders at final size with zero AutoResizeY bounce.
+      const float groundOpsBoxH = std::ceil(
+          boxPadY * 2.0f + ImGui::GetTextLineHeight() + 1.0f +
+          scaledItemSpY * 3.0f +
+          (singleFrameH + baseStyle.CellPadding.y * 2.0f) * 2.0f +
+          singleFrameH + 4.0f);
       ImGui::Dummy(ImVec2(0.0f, std::round(4.0f * zoom)));
       ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
-                          ImVec2(std::round(8.0f * zoom), std::round(5.0f * zoom)));
-      if (ImGui::BeginChild("##ground_ops_box", ImVec2(-FLT_MIN, 0.0f),
-                            ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY,
+                          ImVec2(std::round(8.0f * zoom), boxPadY));
+      if (ImGui::BeginChild("##ground_ops_box", ImVec2(-FLT_MIN, groundOpsBoxH),
+                            ImGuiChildFlags_Borders,
                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         ImGui::SetWindowFontScale(zoom);
         ImGui::PushFontRole(ImGui::ImFontRole::Bold);
@@ -1294,7 +1323,7 @@ void SettingsWindow::buildPreferencesContent() {
         if (ImGui::BeginTable("##ground_ops_sub", 2,
                               ImGuiTableFlags_SizingStretchProp,
                               ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-          setupTwoColTable(0.36f);
+          setupTwoColTable(0.38f);
 
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
