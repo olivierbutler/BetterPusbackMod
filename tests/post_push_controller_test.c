@@ -141,6 +141,17 @@ int main(void) {
             }
         }
     }
+    /* Fast with Classic or automatic acknowledgement: show CLEAR once,
+     * then hand off the walker and drive away on the very next frame. */
+    for (unsigned mode = 1; mode <= 2; ++mode) {
+        reset(8 | mode, 0);
+        pb_step_clear_signal();
+        assert(bp.clear_signal_gate.displayed && bp.clear_signal_gate.acknowledged);
+        assert(bp.step == 10 && !departures && bp_ls.wing_walker == &bp);
+        bp.cur_t = .05;
+        pb_step_clear_signal();
+        assert(bp.step == 11 && departures == 1 && bp_ls.wing_walker == NULL);
+    }
     /* Repeated Fast calls still cannot approve either manual pilot gate. */
     reset(8, 0);
     for (unsigned frame = 0; frame < 20; ++frame) {

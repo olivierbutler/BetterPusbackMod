@@ -9,6 +9,7 @@ static float camera[4];
 static bool ridge;
 static bool narrow;
 static double obstacle_x = INFINITY;
+static double second_obstacle_x = INFINITY;
 static XPLMDrawInfo_t pose;
 static float data[5];
 static XPLMFlightLoop_f tick;
@@ -67,7 +68,7 @@ XPLMProbeResult XPLMProbeTerrainXYZ(XPLMProbeRef probe, float x, float y,
     assert(probe == &handles[3] && isfinite(x) && y == 0 && isfinite(z));
     info->normalY = 1;
     info->locationY = ground + (ridge && x > -1.35f && x < -1.15f ? 1 : 0);
-    if (fabs(x - obstacle_x) < .15)
+    if (fabs(x - obstacle_x) < .15 || fabs(x - second_obstacle_x) < .15)
         info->locationY += 1;
     if (narrow && fabs(x + 1.5) > .5)
         info->locationY += 1;
@@ -181,7 +182,8 @@ static void check_routes(tug_t *tug, seg_t *seg)
     assert(walker_departure_paths(&anchor, tug, 30) == 0);
 }
 
-static void check_approach(bool fast, bool classic, double speed)
+static void check_approach(bool fast, bool classic, double speed, int preferred,
+    bool block_long_exit)
 {
     vect2_t points[] = {{2, -5}, {18, 8}, {1, 21}};
     acf_outline_t outline = {.pts = points, .num_pts = 3};
@@ -246,10 +248,18 @@ static void check_approach(bool fast, bool classic, double speed)
     seg = (seg_t){.type = SEG_TYPE_STRAIGHT, .start_pos = tug.pos.pos,
         .end_pos = VECT2(20, -1), .start_hdg = 90, .end_hdg = 90};
     list_insert_tail(&tug.segs, &seg);
-    wing_walker_depart(&owner, &tug, B_TRUE);
+    // Block only the far end of the preferred corridor, leaving 3.6 m clear.
+    if (block_long_exit)
+        obstacle_x = -1.5 + preferred * 15;
+    wing_walker_depart(&owner, &tug, preferred > 0);
     assert(!owner && scheduled == scheduled_before + 1);
+    const int side = block_long_exit ? -preferred : preferred;
+    assert(departing->motion.side == side);
+    assert(departing->motion.exit_length == WING_WALKER_EXIT_METERS);
     for (int i = 0; i < 600 && frame() != 0; i++) {}
-    assert(!departing && fabs(pose.x - 28.5) < .001 && pose.heading == 90);
+    assert(!departing && fabs(pose.x - (-1.5 + side * 30)) < .001);
+    assert(pose.heading == (side > 0 ? 90 : 270));
+    obstacle_x = INFINITY;
     list_remove(&tug.segs, &seg);
     list_destroy(&tug.segs);
     list_destroy(&route);
@@ -399,7 +409,7 @@ static void check_efiv(int mirror, bool fast, bool classic, bool on_target,
         clock_sec += .05f;
         wing_walker_update(owner, pos, heading, nose, PB_STEP_CLEAR_SIGNAL, B_FALSE, NULL);
         if (!classic && !i) assert(bp_clear_signal_acknowledge(&gate, true));
-        if (bp_clear_signal_can_depart_after(&gate, i / 20.,
+        if (i > 0 && bp_clear_signal_can_depart_after(&gate, i / 20.,
             fast ? 0 : BP_CLEAR_SIGNAL_MIN_SECONDS)) break;
     }
     assert(owner->clear_sent && scheduled == before);
@@ -546,10 +556,14 @@ int main(void)
     for (int fast = 0; fast <= 1; fast++)
         for (int classic = 0; classic <= 1; classic++)
             for (int i = 0; i < 3; i++)
-                check_approach(fast, classic, 1 + .5 * i);
+                for (int side = -1; side <= 1; side += 2) {
+                    check_approach(fast, classic, 1 + .5 * i, side, false);
+                    check_approach(fast, classic, 1 + .5 * i, side, true);
+                }
+    const int scheduled_before = scheduled;
     wing_walker_t *owner = wing_walker_alloc("walker.obj");
     wing_walker_depart(&owner, NULL, B_FALSE);
-    assert(!owner && !probes && scheduled == 12);
+    assert(!owner && !probes && scheduled == scheduled_before);
     finish_load();
     assert(!objects && !instances && !pending);
     owner = wing_walker_alloc("walker.obj");
@@ -558,7 +572,7 @@ int main(void)
     XPLMFlightLoopID loop = departure_loop;
     departure_loop = NULL;
     wing_walker_depart(&owner, NULL, B_FALSE);
-    assert(!owner && !instances && scheduled == 12);
+    assert(!owner && !instances && scheduled == scheduled_before);
     departure_loop = loop;
     for (int mirror = -1; mirror <= 1; mirror += 2)
         for (int fast = 0; fast <= 1; fast++)
@@ -620,6 +634,7 @@ int main(void)
     assert(begin_walk(&tug)->motion.side == -1);
     wing_walker_cancel_departure();
     obstacle_x = 15;
+    second_obstacle_x = -15;
     camera[3] = 90;
     assert(begin_walk(&tug)->motion.side == 1 && departing->motion.exit_length == 3.6);
     for (int i = 0; i < 150 && !departing->parked; i++)
@@ -629,6 +644,13 @@ int main(void)
     assert(frame() == 0 && !instances);
     camera[1] = 0;
     obstacle_x = INFINITY;
+    second_obstacle_x = INFINITY;
+    // The tug crosses the long right corridor beyond the short exit.
+    seg.end_pos = VECT2(20, 32.432);
+    assert(begin_walk(&tug)->motion.side == -1);
+    assert(departing->motion.exit_length == WING_WALKER_EXIT_METERS);
+    wing_walker_cancel_departure();
+    seg.end_pos = VECT2(20, 0);
     narrow = true;
     assert(begin_walk(&tug)->motion.side == 0 && departing->can_park);
     for (int i = 0; i < 40 && !departing->parked; i++)
