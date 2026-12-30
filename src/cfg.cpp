@@ -1834,7 +1834,6 @@ void SettingsWindow::buildPreferencesContent() {
                             : naturalCenterX;
     ImGui::SetCursorPosX(safeX);
     ImGui::TextUnformatted(hintStr);
-    const float afterBottomY = ImGui::GetCursorPosY();
     if (rightX > ImGui::GetWindowWidth() * 0.50f) {
       const float textH = ImGui::GetTextLineHeight();
       const float badgeOffsetY =
@@ -1845,7 +1844,6 @@ void SettingsWindow::buildPreferencesContent() {
       mImGeeBadgeW = bsz.x;
       mImGeeBadgeH = bsz.y;
     }
-    ImGui::SetCursorPosY(afterBottomY);
   }
 
   ImGui::PopStyleVar(3);
