@@ -3699,7 +3699,7 @@ bp_stop(void) {
         bp.stop_from_pause_hold = B_TRUE;
 /* BP_TOWBAR_END */
 /* BP_BAR_FINISH_BEGIN */
-    if (motion.finish.active || motion.finish.finished) {
+    if (motion.finish.active || motion.finish.finished || motion.finish.tail > 0) {
         bp.stop_from_pause_hold = B_TRUE;
         motion.finish = (bp_bar_finish_t){0};
     }
@@ -4047,14 +4047,38 @@ towbar_finish_aligned(void)
         fabs(BP_BAR_DEG(tug->bar.b)) <= 2;
 }
 
+/* Only a short, tangent reverse straight may share a profile with the
+ * preceding arc. Check the cached endpoints as well as the headings. */
+static bool
+towbar_finish_pair(const seg_t *arc, const seg_t *line)
+{
+    if (!line || line != list_tail(&bp.segs) ||
+        line->type != SEG_TYPE_STRAIGHT || !line->backward ||
+        !(line->len > 0 && line->len < .5 * bp.veh.wheelbase) ||
+        !is_valid_hdg(line->start_hdg) || !is_valid_hdg(line->end_hdg) ||
+        !(fabs(rel_hdg(arc->end_hdg, line->start_hdg)) < .01 &&
+        fabs(rel_hdg(line->start_hdg, line->end_hdg)) < .01 &&
+        vect2_dist(arc->end_pos, line->start_pos) < .01))
+        return false;
+    vect2_t center = vect2_add(arc->start_pos, vect2_scmul(
+        vect2_norm(hdg2dir(arc->start_hdg), arc->turn.right), arc->turn.r));
+    vect2_t joint = vect2_sub(center, vect2_scmul(
+        vect2_norm(hdg2dir(arc->end_hdg), arc->turn.right), arc->turn.r));
+    vect2_t end = vect2_sub(line->start_pos,
+        vect2_scmul(hdg2dir(line->start_hdg), line->len));
+    return vect2_dist(joint, arc->end_pos) < .25 &&
+        vect2_dist(end, line->end_pos) < .02;
+}
+
 /* A final arc needs one aircraft wheelbase plus room for both joints
- * to unwind. Do not prepare a short arc or a different direction. */
+ * to unwind. A tangent tail gives the joints additional travel. */
 static double
 towbar_finish_lead(const seg_t *seg)
 {
     const tug_t *tug = bp_ls.tug;
     if (!seg || !seg->backward || seg->type != SEG_TYPE_TURN ||
-        !tug->bar.attached || !tug->bar.sample_valid ||
+        !is_valid_hdg(seg->start_hdg) || !is_valid_hdg(seg->end_hdg) ||
+        !isfinite(seg->turn.r) || !tug->bar.attached || !tug->bar.sample_valid ||
         push_manual.requested || slave_mode ||
         dr_geti(&drs.rwy_friction) != RWY_FRICTION_GOOD)
         return 0;
@@ -4062,7 +4086,15 @@ towbar_finish_lead(const seg_t *seg)
         tug->bar.pitch) + tug->info->rear_z - tug->info->bar.hitch_z);
     double arc = BP_BAR_RAD(motion_envelope_sweep(seg->start_hdg,
         seg->end_hdg, seg->turn.right ? -1 : 1)) * seg->turn.r;
-    return seg->turn.r >= 1.8 * lead && arc >= 1.25 * lead ? lead : 0;
+    const seg_t *line = list_next(&bp.segs, seg);
+    if (line && !towbar_finish_pair(seg, line))
+        return 0;
+    /* At takeover the ideal remaining sweep must fit the solver's
+     * heading domain, even at the early edge of the entry window. */
+    if (line && lead - line->len >= seg->turn.r * sin(BF_MAX_HEADING))
+        return 0;
+    double radius_min = line ? 1.15 : 1.8;
+    return seg->turn.r >= radius_min * lead && arc >= 1.25 * lead ? lead : 0;
 }
 
 /* Reserve tractor travel before the bend and before profile takeover.
@@ -4071,8 +4103,21 @@ static double
 towbar_finish_approach(const seg_t *seg, double speed, double factor)
 {
     const seg_t *last = list_tail(&bp.segs);
-    if (speed >= 0 || !seg->backward || motion.finish.tried ||
-        (seg != last && (seg->type != SEG_TYPE_STRAIGHT ||
+    if (speed >= 0 || !seg->backward || motion.finish.tried)
+        return speed;
+    if (seg != last && seg->type == SEG_TYPE_TURN) {
+        double lead = towbar_finish_lead(seg);
+        if (lead > 0) {
+            vect2_t fixed = towbar_main_pos();
+            double arc = motion_envelope_arc_m(seg->start_pos.x, seg->start_pos.y,
+                seg->start_hdg, seg->end_hdg, seg->turn.r, seg->turn.right,
+                true, true, fixed.x, fixed.y);
+            if (arc < lead + bp.veh.wheelbase)
+                return fmax(speed, -bp.veh.max_rev_spd * (factor == 1 ? .81 : .84));
+        }
+        return speed;
+    }
+    if ((seg != last && (seg->type != SEG_TYPE_STRAIGHT ||
         list_next(&bp.segs, seg) != last)) || !towbar_finish_lead(last))
         return speed;
     double along = vect2_dotprod(vect2_sub(last->start_pos, towbar_main_pos()),
@@ -4086,39 +4131,65 @@ towbar_finish_approach(const seg_t *seg, double speed, double factor)
 }
 
 /* Return true if this frame belongs to the terminal controller. Keep the
- * last segment in the list (including during pause) until a verified stop. */
+ * terminal segments in the list (including during pause) until a verified stop. */
 static bool
 towbar_finish(seg_t *seg, bool hold, double factor, const motion_envelope_t *env)
 {
     bp_bar_finish_t *s = &motion.finish;
     const tug_t *tug = bp_ls.tug;
     const bp_bar_state_t *bar = &tug->bar;
-    if (s->active && (seg != list_tail(&bp.segs) || !seg->backward ||
-        seg->type != SEG_TYPE_TURN || seg->end_pos.x != s->goal_x ||
-        seg->end_pos.y != s->goal_y || seg->end_hdg != s->goal_hdg ||
+    seg_t *goal = list_tail(&bp.segs);
+    bool pair = seg != goal;
+    double lead = (!s->active || pair) ? towbar_finish_lead(seg) : 0;
+    /* Bind the pair before speed preparation. Never revert to the ordinary
+     * segment driver if a prepared route or its prerequisites change. */
+    if (pair && lead > 0 && !s->active && !s->tail && !hold && !s->tried) {
+        s->tail = goal->len;
+        s->radius = seg->turn.r;
+        s->turn_right = seg->turn.right;
+        s->start_x = seg->start_pos.x;
+        s->start_y = seg->start_pos.y;
+        s->start_hdg = seg->start_hdg;
+        s->joint_x = seg->end_pos.x;
+        s->joint_y = seg->end_pos.y;
+        s->arc_hdg = seg->end_hdg;
+        s->line_hdg = goal->start_hdg;
+        s->line_x = goal->start_pos.x;
+        s->line_y = goal->start_pos.y;
+        s->goal_x = goal->end_pos.x;
+        s->goal_y = goal->end_pos.y;
+        s->goal_hdg = goal->end_hdg;
+        s->factor = factor;
+    }
+    if ((s->active || s->tail > 0) && (pair != (s->tail > 0) || !seg->backward ||
+        seg->type != SEG_TYPE_TURN || goal->end_pos.x != s->goal_x ||
+        goal->end_pos.y != s->goal_y || goal->end_hdg != s->goal_hdg ||
         factor != s->factor || !bar->attached || push_manual.requested))
         goto invalid;
+    if (s->tail > 0 && (!(lead > 0) || s->tail != goal->len ||
+        s->radius != seg->turn.r || s->turn_right != seg->turn.right ||
+        s->start_x != seg->start_pos.x || s->start_y != seg->start_pos.y ||
+        s->start_hdg != seg->start_hdg || s->arc_hdg != seg->end_hdg ||
+        s->joint_x != seg->end_pos.x || s->joint_y != seg->end_pos.y ||
+        s->line_hdg != goal->start_hdg || s->line_x != goal->start_pos.x ||
+        s->line_y != goal->start_pos.y))
+        goto invalid;
     if (hold) {
-        if (!s->active)
+        /* Do not let drive_segs consume a prepared arc while braking. */
+        if (!s->active && !s->tail)
             return false;
         s->observed = false;
         push_at_speed(0, bp.veh.max_decel, B_TRUE, B_TRUE);
         return true;
     }
-    double lead = 0;
-    if (!s->active) {
-        if (s->tried || seg != list_tail(&bp.segs) ||
-            bp.cur_pos.spd >= -SPEED_COMPLETE_THRESH)
-            return false;
-        lead = towbar_finish_lead(seg);
-        if (!(lead > 0))
-            return false;
-    }
-    vect2_t fixed = towbar_main_pos(), dir = hdg2dir(seg->end_hdg);
-    vect2_t delta = vect2_sub(fixed, seg->end_pos);
+    if (!s->active && (s->tried || !(lead > 0) ||
+        (!pair && bp.cur_pos.spd >= -SPEED_COMPLETE_THRESH)))
+        return false;
+    vect2_t fixed = towbar_main_pos(), dir = hdg2dir(goal->end_hdg);
+    vect2_t delta = vect2_sub(fixed, goal->end_pos);
     bf_sample_t p = { .x = vect2_dotprod(delta, dir),
         .y = -vect2_dotprod(delta, vect2_norm(dir, B_TRUE)),
-        .h = BP_BAR_RAD(rel_hdg(seg->end_hdg, bp.cur_pos.hdg)),
+        .h = BP_BAR_RAD(rel_hdg(goal->end_hdg, bp.cur_pos.hdg)),
         .a = bar->a, .b = bar->b };
     if (!s->active) {
         bf_geometry_t g = {bp.veh.wheelbase,
@@ -4126,20 +4197,30 @@ towbar_finish(seg_t *seg, bool hold, double factor, const motion_envelope_t *env
             tug->info->rear_z - tug->info->bar.hitch_z, tug->veh.wheelbase,
             BP_BAR_RAD(fmin(80, bp.veh.max_steer)), BP_BAR_RAD(tug->veh.max_steer),
             BP_BAR_RAD(tug->info->bar.max_yaw), seg->turn.r,
-            seg->turn.right ? 1 : -1, bp.veh.max_rev_spd, factor};
+            seg->turn.right ? 1 : -1, bp.veh.max_rev_spd, factor, pair ? goal->len : 0};
+        /* Do not silently fall through to ordinary segment retirement
+         * after missing the takeover window for a joint profile. */
+        if (pair && (!isfinite(p.x) || p.x < .95 * lead))
+            goto invalid;
         if (!(p.x <= lead && p.x >= .95 * lead))
             return false;
         double arc = motion_envelope_arc_m(seg->start_pos.x, seg->start_pos.y,
             seg->start_hdg, seg->end_hdg, seg->turn.r, seg->turn.right,
             true, true, fixed.x, fixed.y);
-        if (!(arc > 0 && arc < 1.25 * lead))
+        if (!(arc > 0 && arc < 1.25 * lead)) {
+            if (pair)
+                goto invalid;
             return false;
+        }
         s->tried = true;
-        if (!bf_plan(s, &g, p))
+        if (!bf_plan(s, &g, p)) {
+            if (pair)
+                goto invalid;
             return false;
-        s->goal_x = seg->end_pos.x;
-        s->goal_y = seg->end_pos.y;
-        s->goal_hdg = seg->end_hdg;
+        }
+        s->goal_x = goal->end_pos.x;
+        s->goal_y = goal->end_pos.y;
+        s->goal_hdg = goal->end_hdg;
         s->factor = factor;
     }
 
@@ -4163,10 +4244,11 @@ towbar_finish(seg_t *seg, bool hold, double factor, const motion_envelope_t *env
         /* Towbar steering changes the request only; the observed steering
          * used to construct the envelope is still current. */
         motion_envelope_t zero = *env;
-        double arc = motion_envelope_arc_m(seg->start_pos.x, seg->start_pos.y,
-            seg->start_hdg, seg->end_hdg, seg->turn.r, seg->turn.right,
-            true, true, fixed.x, fixed.y);
-        if (!motion_envelope_bound(&zero, arc, 0, MOTION_BOUND_END) ||
+        /* The zero-speed bound is at the stop, not the tangent point. */
+        double remaining = pair ? fmax(0, p.x) : motion_envelope_arc_m(
+            seg->start_pos.x, seg->start_pos.y, seg->start_hdg, seg->end_hdg,
+            seg->turn.r, seg->turn.right, true, true, fixed.x, fixed.y);
+        if (!motion_envelope_bound(&zero, remaining, 0, MOTION_BOUND_END) ||
             motion_envelope_monitor(&motion.finish_watch, &zero, bp.last_force,
             bp.d_t) != MOTION_ENV_OK)
             goto invalid;
@@ -4191,6 +4273,10 @@ towbar_finish(seg_t *seg, bool hold, double factor, const motion_envelope_t *env
         return true;
     s->finished = true;
     s->active = s->neutral = false;
+    if (pair) {
+        list_remove(&bp.segs, goal);
+        free(goal);
+    }
     list_remove(&bp.segs, seg);
     free(seg);
     return true;
