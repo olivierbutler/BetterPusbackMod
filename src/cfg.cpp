@@ -388,7 +388,6 @@ public:
 private:
   ImGui::WindowChromeConfig mChromeConfig;
   bool mChromeThemeApplied = false;
-  float mCommittedZoom = 1.0f;
   const char *lang;
   bool_t is_chinese;
   lang_pref_t lang_pref;
@@ -458,11 +457,9 @@ SettingsWindow::SettingsWindow(WndMode _mode)
   mChromeConfig.enable_glass = true;
   mChromeConfig.enable_opacity = true;
   mChromeConfig.enable_cursor_toggle = true;
-  SetUnscaledChrome(0, 64);
-  SetBaselineWindowSize(MAIN_WINDOW_W, MAIN_WINDOW_H);
+  SetBaselineMinContentSize(776, 476, 2400, 1800);
   const bool loaded = bp_ui_prefs().Bind("prefs_window", *this);
   ImGui::WindowChromeState &chrome = prefs_chrome_state();
-  mCommittedZoom = chrome.GetZoom();
   mChromeThemeApplied = false;
   SetImgCursorHandling(chrome.dynamic_cursors);
   SetCurrentZoomScale(chrome.GetZoom());
@@ -993,65 +990,8 @@ void SettingsWindow::buildInterface() {
   const ImGui::WindowChromeActions act =
       ImGui::DrawWindowChromeBar(mChromeConfig, host, chrome);
 
-  // Scale minimum window limits strictly against COMMITTED zoom so the
-  // zoom_commit_delay_sec debounce ratchet stays intact while preventing any
-  // tab from ever becoming short enough to spawn a scrollbar. Cap against the
-  // active 2D monitor's usable area so ImgWindow's screen-fit morphing works at
-  // high zoom instead of letting XPLM force the window off-screen.
-  auto syncResizingLimits = [&](float z) {
-    const int chromeH =
-        (act.measured_chrome_h > 0.0f)
-            ? static_cast<int>(std::ceil(act.measured_chrome_h))
-            : ((GetUnscaledChromeHeight() > 0) ? GetUnscaledChromeHeight() : 64);
-    const ImGuiStyle &st = ImGui::GetStyle();
-    int reqMinH =
-        chromeH +
-        static_cast<int>(std::ceil(452.0f * z + 16.0f + st.WindowPadding.y));
-    const float padX = st.WindowPadding.x * 2.0f;
-    const float chromeMinW = ImGui::CalcChromeMinWidth(mChromeConfig, &host) + padX;
-    int reqMinW = (std::max)(
-        static_cast<int>(std::ceil(chromeMinW)),
-        static_cast<int>(std::ceil(760.0f * z + padX)));
-    if (!IsInVR() && !IsPoppedOut()) {
-      int mL = 0, mT = 0, mR = 0, mB = 0;
-      if (GetMonitorBoundsForWindow(mL, mT, mR, mB)) {
-        const int usableW = (std::max)(400, (mR - mL) - 24);
-        const int usableH = (std::max)(300, (mT - mB) - GetEffectiveTopMargin() - 24);
-        if (reqMinW > usableW) reqMinW = usableW;
-        if (reqMinH > usableH) reqMinH = usableH;
-      }
-    }
-    const int reqMaxW = (std::max)(1600, reqMinW + 400);
-    const int reqMaxH = (std::max)(1100, reqMinH + 300);
-    int curMinW = 0, curMinH = 0, curMaxW = 0, curMaxH = 0;
-    GetWindowResizingLimits(curMinW, curMinH, curMaxW, curMaxH);
-    if (curMinW != reqMinW || curMinH != reqMinH || curMaxW != reqMaxW ||
-        curMaxH != reqMaxH) {
-      SetWindowResizingLimits(reqMinW, reqMinH, reqMaxW, reqMaxH);
-    }
-  };
-
-  if (act.zoom_committed ||
-      std::fabs(chrome._committed_zoom - mCommittedZoom) > 0.0005f) {
-    mCommittedZoom = chrome._committed_zoom;
-  }
-  syncResizingLimits(mCommittedZoom);
-
   ImgWindowChrome::ApplyActions(*this, mChromeConfig, host, chrome, act, true,
                                 false);
-
-  // ApplyActions() handles Ctrl/Cmd+Wheel zoom directly via state.SetZoom() +
-  // ScaleWindowGeometry(). If zoom changed inside ApplyActions(), update limits
-  // and re-apply anchored scaling immediately so shrinking below 100% is never
-  // clamped by the previous frame's minimum size.
-  if (std::fabs(chrome._committed_zoom - mCommittedZoom) > 0.0005f) {
-    const float prevZoom = mCommittedZoom;
-    mCommittedZoom = chrome._committed_zoom;
-    syncResizingLimits(mCommittedZoom);
-    if (host.scale_on_zoom) {
-      ScaleWindowGeometry(prevZoom, mCommittedZoom);
-    }
-  }
   if (act.theme_changed || act.glass_changed || act.opacity_changed ||
       act.zoom_committed || act.cursors_changed || act.fit_requested ||
       act.popout_toggled) {
