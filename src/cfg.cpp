@@ -940,29 +940,7 @@ void SettingsWindow::drawInterfaceModeToggle(const char *id) {
   // Left = Magic Squares (legacy), Right = Ground Operations (preserving exact mode semantics)
   bool isGroundOps = !bp_interface_mode_uses_legacy_magic_squares(
       static_cast<bp_interface_mode_t>(pushback_interface_mode));
-  const ImVec4 &txtCol = ImGui::GetStyle().Colors[ImGuiCol_Text];
-  const bool isLight =
-      (0.2126f * txtCol.x + 0.7152f * txtCol.y + 0.0722f * txtCol.z) < 0.45f;
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-  ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-  // Crisp high-contrast segmented switch: vivid cobalt active pill + bright white text,
-  // readable (non-disabled-looking) inactive half with clean hover feedback.
-  ImGui::PushStyleColor(ImGuiCol_ButtonActive,
-                        isLight ? ImVec4(0.12f, 0.44f, 0.86f, 1.0f)
-                                : ImVec4(0.16f, 0.48f, 0.84f, 1.0f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                        isLight ? ImVec4(0.44f, 0.64f, 0.90f, 1.0f)
-                                : ImVec4(0.24f, 0.44f, 0.72f, 1.0f));
-  ImGui::PushStyleColor(ImGuiCol_FrameBg,
-                        isLight ? ImVec4(0.88f, 0.90f, 0.94f, 1.0f)
-                                : ImVec4(0.15f, 0.17f, 0.21f, 0.95f));
-  ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-  ImGui::PushStyleColor(ImGuiCol_TextDisabled,
-                        isLight ? ImVec4(0.12f, 0.16f, 0.22f, 1.0f)
-                                : ImVec4(0.82f, 0.86f, 0.92f, 1.0f));
-  ImGui::PushStyleColor(ImGuiCol_Border,
-                        isLight ? ImVec4(0.58f, 0.65f, 0.76f, 0.90f)
-                                : ImVec4(0.42f, 0.50f, 0.64f, 0.75f));
   if (ImGui::ToggleButtons(id, &isGroundOps, _("Magic Squares (legacy)"),
                            _("Ground Operations"))) {
     bp_interface_mode_t requested = isGroundOps
@@ -975,8 +953,7 @@ void SettingsWindow::drawInterfaceModeToggle(const char *id) {
     }
     pushback_interface_list.selected = pushback_interface_mode;
   }
-  ImGui::PopStyleColor(6);
-  ImGui::PopStyleVar(2);
+  ImGui::PopStyleVar();
   Tooltip(_(pushback_interface_tooltip));
 }
 
