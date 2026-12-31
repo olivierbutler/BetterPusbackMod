@@ -67,7 +67,7 @@ static bool_t inited = B_FALSE;
 bool_t setup_view_callback_is_alive = B_FALSE;
 
 #define MAIN_WINDOW_W 840
-#define MAIN_WINDOW_H 610
+#define MAIN_WINDOW_H 584
 
 #define ROUNDED 8.0f
 #define TOOLTIP_BG_COLOR ImVec4(0.2f, 0.3f, 0.8f, 1.0f)
@@ -131,8 +131,8 @@ const char *ground_ops_auto_expand_tooltip =
     "then collapse it shortly after the action is completed.";
 
 const char *pushback_interface_tooltip =
-    "Select one global pushback interface. Ground Operations uses the new "
-    "panel; Legacy magic squares restores the original operational buttons. "
+    "Select one global pushback interface. Ground Operations uses the newer "
+    "floating panel; Magic Squares uses the classic screen-edge action buttons. "
     "The selection applies immediately while idle. Save preferences to keep "
     "it for the next simulator start.";
 
@@ -195,7 +195,7 @@ const char *hide_xp11_tug_tooltip =
     "Hides default X-Plane 11 pushback tug.\n"
     "Restart X-Plane for this change to take effect.";
 const char *hide_magic_squares_tooltip =
-    "Hides the legacy shortcut buttons on the left side of the screen (the first button opens the planner and the second starts pushback).";
+    "Hides the Magic Squares shortcut buttons on the left side of the screen (the first button opens the planner and the second starts pushback).";
 const char *doors_check_tooltip =
     "### Doors / GPU / ASU Check\n"
     "Choose what happens if doors are open or a GPU/ASU is still connected before pushback:\n\n"
@@ -415,9 +415,6 @@ private:
   int doors_check;
   int hide_magic_squares_global;
   int mPendingTab = -1;
-  bool mLastLegacyForZippie = false;
-  bool mZippieInited = false;
-  bool mZippieOpen = false;
   bool mLastVrEnabled = false;
   float mCrewVolPreviewAt = -1.0f;
   float mImGeeBadgeW = 0.0f;
@@ -1008,7 +1005,7 @@ void SettingsWindow::buildInterface() {
     const ImGuiStyle &st = ImGui::GetStyle();
     const int reqMinH =
         chromeH +
-        static_cast<int>(std::ceil(532.0f * mCommittedZoom + st.WindowPadding.y));
+        static_cast<int>(std::ceil(508.0f * mCommittedZoom + st.WindowPadding.y));
     const float padX = st.WindowPadding.x * 2.0f;
     const float chromeMinW = ImGui::CalcChromeMinWidth(mChromeConfig, &host) + padX;
     const int reqMinW = (std::max)(
@@ -1068,21 +1065,20 @@ void SettingsWindow::buildPreferencesContent() {
   const float singleFrameH = ImGui::GetFrameHeight();
   const float footerTextGap = std::round(8.0f * zoom);
   const float boxPadY = std::round(5.0f * zoom);
-  const float closedIfaceBoxH =
-      std::ceil(boxPadY * 2.0f + singleFrameH * 2.0f + scaledItemSpY + 2.0f);
-  const float openIfaceBoxH = std::ceil(
-      closedIfaceBoxH + scaledItemSpY +
-      (singleFrameH + baseStyle.CellPadding.y * 2.0f) * 2.0f +
-      scaledItemSpY + singleFrameH + 2.0f);
+  // Fixed analytical height for the unified Pushback Interface panel -- identical
+  // for both Ground Operations and Magic Squares (2-row table + 1 bottom toggle)
+  // so toggling modes causes zero height change and zero layout bounce.
+  const float ifaceBoxH = std::ceil(
+      boxPadY * 2.0f +
+      singleFrameH + scaledItemSpY +
+      1.0f + scaledItemSpY +
+      ImGui::GetTextLineHeight() + scaledItemSpY +
+      (singleFrameH + baseStyle.CellPadding.y * 2.0f) * 2.0f + scaledItemSpY +
+      singleFrameH + 6.0f);
   const bool isLegacyMode = bp_interface_mode_uses_legacy_magic_squares(
       static_cast<bp_interface_mode_t>(pushback_interface_mode));
-  if (!mZippieInited || isLegacyMode != mLastLegacyForZippie) {
-    mZippieOpen = isLegacyMode;
-  }
-  const float activeIfaceBoxH =
-      (isLegacyMode && mZippieOpen) ? openIfaceBoxH : closedIfaceBoxH;
   const float exactLowerPanelH =
-      activeIfaceBoxH + baseStyle.CellPadding.y * 2.0f + scaledItemSpY;
+      ifaceBoxH + baseStyle.CellPadding.y * 2.0f + scaledItemSpY;
   const float footerHeight =
       scaledItemSpY + exactLowerPanelH + footerTextGap + scaledItemSpY +
       lineH * 4.0f + 10.0f;
@@ -1146,10 +1142,6 @@ void SettingsWindow::buildPreferencesContent() {
   const int requestedTab = mPendingTab;
   mPendingTab = -1;
 
-  static const char *const kPushbackIfaceTips[] = {
-      "Modern floating Ground Operations panel with step-by-step pushback status and actions.",
-      "Classic translucent screen-edge action icons (legacy mode)."
-  };
   static const char *const kCrewLangTips[] = {
       "Prefer your language where available locally, otherwise use English.",
       "Always speak your UI language regardless of airport country.",
@@ -1166,9 +1158,9 @@ void SettingsWindow::buildPreferencesContent() {
       "Disable door, GPU, and ASU status checks."
   };
   static const char *const kHideMagicGlobalTips[] = {
-      "Use each aircraft's individual magic-squares visibility setting.",
-      "Always hide the legacy magic squares across all aircraft.",
-      "Always show the legacy magic squares."
+      "Use each aircraft's individual Magic Squares visibility setting.",
+      "Always hide Magic Squares across all aircraft.",
+      "Always show Magic Squares across all aircraft."
   };
   static const char *const kSpeedTips[] = {
       "Realistic 1x pushback speed.",
@@ -1177,12 +1169,12 @@ void SettingsWindow::buildPreferencesContent() {
   };
 
   if (ImGui::BeginTabBar("MyTabBar")) {
-    // Tab 1: Interface & Audio (2-column Language/Crew + Audio Devices/Display + compact Ground Operations box)
+    // Tab 1: Interface & Audio (2-column Language/Crew + Audio Devices/Display)
     bool tab1 = ImGui::BeginTabItem(
         _("Interface & Audio"), nullptr,
         (requestedTab == 0) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None);
     ImGui::AttachItemCursor(ImGuiMouseCursor_Hand);
-    Tooltip(_("Language, ground crew voice & volume, OpenAL output devices, and Ground Operations panel settings."));
+    Tooltip(_("Language, ground crew voice & volume, and OpenAL output devices."));
     if (tab1) {
       const float tabChildHeight =
           (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
@@ -1325,117 +1317,6 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::EndTable();
       }
 
-      // Ground Operations panel controls (compact 2-column cutout, exact analytical height)
-      const float groundOpsBoxH = std::ceil(
-          boxPadY * 2.0f + ImGui::GetTextLineHeight() + 1.0f +
-          scaledItemSpY * 3.0f +
-          (singleFrameH + baseStyle.CellPadding.y * 2.0f) +
-          singleFrameH + 6.0f);
-      ImGui::Dummy(ImVec2(0.0f, std::round(4.0f * zoom)));
-      ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
-      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
-                          ImVec2(std::round(8.0f * zoom), boxPadY));
-      if (ImGui::BeginChild("##ground_ops_box", ImVec2(-FLT_MIN, groundOpsBoxH),
-                            ImGuiChildFlags_Borders,
-                            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-        ImGui::SetWindowFontScale(zoom);
-        ImGui::PushFontRole(ImGui::ImFontRole::Bold);
-        ImGui::TextUnformatted(_("Ground Operations interface"));
-        ImGui::PopFontRole();
-        if (isLegacyMode) {
-          ImGui::SameLine(0.0f, std::round(8.0f * zoom));
-          ImGui::PushFontRole(ImGui::ImFontRole::Small);
-          ImGui::TextDisabled("%s", _("(inactive while Magic Squares is selected below)"));
-          ImGui::PopFontRole();
-        }
-        ImGui::Separator();
-
-        ImGui::BeginDisabled(isLegacyMode);
-        if (isLegacyMode) {
-          ImGui::PushStyleVar(ImGuiStyleVar_Alpha,
-                              ImGui::GetStyle().Alpha * BUTTON_DISABLED);
-        }
-        if (ImGui::BeginTable("##ground_ops_cols", 2,
-                              ImGuiTableFlags_SizingStretchSame |
-                                  ImGuiTableFlags_BordersInnerV |
-                                  ImGuiTableFlags_PadOuterX,
-                              ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-          ImGui::TableNextRow();
-          ImGui::TableSetColumnIndex(0);
-          if (ImGui::BeginTable("##ground_ops_left", 2,
-                                ImGuiTableFlags_SizingStretchProp,
-                                ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-            setupTwoColTable(0.42f);
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::AlignTextToFramePadding();
-            LabelWithTooltip(_("Interface size"), _(ground_ops_ui_size_tooltip));
-            ImGui::TableNextColumn();
-            ImGui::SetNextItemWidth(-FLT_MIN);
-            if (comboList(&ground_ops_ui_size_list,
-                          _(ground_ops_ui_size_tooltip), kGroundOpsSizeTips)) {
-              ground_ops_ui_size = ground_ops_ui_size_list.selected;
-              conf_set_i(bp_conf, "ground_ops_ui_size", ground_ops_ui_size);
-              ground_ops_ui_set_size(
-                  static_cast<ground_ops_ui_size_t>(ground_ops_ui_size));
-            }
-            ImGui::EndTable();
-          }
-          {
-            const std::string autoExpLabel =
-                std::string(_("Auto-expand for pilot actions")) +
-                "##ground_ops_auto_expand_actions";
-            if (ToggleWithTooltip(autoExpLabel.c_str(), &auto_expand_actions,
-                                  _(ground_ops_auto_expand_tooltip))) {
-              (void)conf_set_b(bp_conf, "ground_ops_auto_expand_actions",
-                               auto_expand_actions);
-              ground_ops_ui_set_auto_expand_actions(auto_expand_actions);
-            }
-          }
-
-          ImGui::TableSetColumnIndex(1);
-          {
-            const char *click_volume_tip = _(
-                "Ground Operations button clicks only. 0% mutes clicks.\n"
-                "Changes apply immediately; use Save preferences to keep them.\n"
-                "Release the slider (or scroll) to preview the selected volume.");
-            if (ImGui::BeginTable("##ground_ops_right", 2,
-                                  ImGuiTableFlags_SizingStretchProp,
-                                  ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-              setupTwoColTable(0.44f);
-              ImGui::TableNextRow();
-              ImGui::TableNextColumn();
-              ImGui::AlignTextToFramePadding();
-              LabelWithTooltip(_("Button click volume"), click_volume_tip);
-              ImGui::TableNextColumn();
-              ImGui::SetNextItemWidth(-FLT_MIN);
-              float click_percent =
-                  static_cast<float>(bp_ui_click_get_volume() * 100.0);
-              bool click_changed = ImGui::MouseWheelSliderWithReset(
-                  "##ground_ops_click_volume", &click_percent, 35.0f, 0.0f, 100.0f,
-                  "%.0f %%", ImGuiSliderFlags_AlwaysClamp, 5.0f);
-              if (click_changed) {
-                bp_ui_click_set_volume(click_percent / 100.0);
-              }
-              if (ImGui::IsItemDeactivatedAfterEdit() ||
-                  (click_changed && !ImGui::IsItemActive())) {
-                bp_ui_click_play();
-              }
-              Tooltip(click_volume_tip);
-              ImGui::EndTable();
-            }
-          }
-
-          ImGui::EndTable();
-        }
-        if (isLegacyMode) {
-          ImGui::PopStyleVar();
-        }
-        ImGui::EndDisabled();
-      }
-      ImGui::EndChild();
-      ImGui::PopStyleVar(2);
-
       drawTabNavButtons(0);
       ImGui::EndChild();
       ImGui::PopStyleVar();
@@ -1557,8 +1438,8 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::PushFontRole(ImGui::ImFontRole::Small);
       ImGui::TextDisabled(
           "%s",
-          _("Note: per-aircraft Magic Squares (legacy) visibility and height are "
-            "located inside the Pushback Interface drawer below."));
+          _("Note: per-aircraft Magic Squares visibility and height are "
+            "located inside the Pushback Interface box below."));
       ImGui::PopFontRole();
 
       drawTabNavButtons(1);
@@ -1793,16 +1674,14 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::PopStyleColor(4);
     }
 
-    // Right column: Universal Pushback Interface switcher + auto-zipping Magic Squares drawer
+    // Right column: Unified fixed-height Pushback Interface panel (identical layout & height in both modes)
     ImGui::TableSetColumnIndex(2);
     {
       const bool curLegacy = isLegacyMode;
       ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
                           ImVec2(std::round(8.0f * zoom), boxPadY));
-      // Use exact analytical height in BOTH closed and open states (zero AutoResizeY lag)
-      // so toggling Ground Operations <-> Magic Squares transitions cleanly in a single frame.
-      if (ImGui::BeginChild("##bpb_iface_master", ImVec2(-FLT_MIN, activeIfaceBoxH),
+      if (ImGui::BeginChild("##bpb_iface_master", ImVec2(-FLT_MIN, ifaceBoxH),
                             ImGuiChildFlags_Borders,
                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         ImGui::SetWindowFontScale(zoom);
@@ -1825,33 +1704,75 @@ void SettingsWindow::buildPreferencesContent() {
         }
         drawInterfaceModeToggle("##pushback_interface_master");
 
-        // Auto-zip closed when Ground Operations is active; auto-zip open when Magic Squares is active
-        if (!mZippieInited || curLegacy != mLastLegacyForZippie) {
-          ImGui::SetNextItemOpen(curLegacy, ImGuiCond_Always);
-          mLastLegacyForZippie = curLegacy;
-          mZippieInited = true;
-        }
-        ImGui::BeginDisabled(!curLegacy);
+        ImGui::Separator();
+        ImGui::PushFontRole(ImGui::ImFontRole::Bold);
+        ImGui::TextUnformatted(curLegacy ? _("Magic Squares options")
+                                         : _("Ground Operations options"));
+        ImGui::PopFontRole();
+
         if (!curLegacy) {
-          ImGui::PushStyleVar(ImGuiStyleVar_Alpha,
-                              ImGui::GetStyle().Alpha * 0.60f);
-        }
-        const bool zippieOpen = ImGui::CollapsingHeader(
-            curLegacy ? _("Magic Squares (legacy) options##ms_zippie")
-                      : _("Magic Squares (legacy) options (inactive)##ms_zippie"));
-        if (curLegacy) {
-          mZippieOpen = zippieOpen;
-        }
-        ImGui::AttachItemCursor(curLegacy ? ImGuiMouseCursor_Hand : ImGuiMouseCursor_Arrow);
-        if (!curLegacy && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-          ImGui::TimedTooltip::Markdown::Text(
-              "### Legacy Magic Squares Inactive\nSelect **Magic Squares (legacy)** above to expand and configure legacy magic-square visibility and vertical placement.");
-        }
-        if (zippieOpen && curLegacy) {
+          // Ground Operations mode: 2-row table + 1 toggle (matches Magic Squares height identically)
+          const char *click_volume_tip = _(
+              "Ground Operations button clicks only. 0% mutes clicks.\n"
+              "Changes apply immediately; use Save preferences to keep them.\n"
+              "Release the slider (or scroll) to preview the selected volume.");
+          if (ImGui::BeginTable("##gops_master_sub", 2,
+                                ImGuiTableFlags_SizingStretchProp,
+                                ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+            setupTwoColTable(0.48f);
+
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            LabelWithTooltip(_("Interface size"), _(ground_ops_ui_size_tooltip));
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (comboList(&ground_ops_ui_size_list,
+                          _(ground_ops_ui_size_tooltip), kGroundOpsSizeTips)) {
+              ground_ops_ui_size = ground_ops_ui_size_list.selected;
+              conf_set_i(bp_conf, "ground_ops_ui_size", ground_ops_ui_size);
+              ground_ops_ui_set_size(
+                  static_cast<ground_ops_ui_size_t>(ground_ops_ui_size));
+            }
+
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            LabelWithTooltip(_("Button click volume"), click_volume_tip);
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            float click_percent =
+                static_cast<float>(bp_ui_click_get_volume() * 100.0);
+            bool click_changed = ImGui::MouseWheelSliderWithReset(
+                "##ground_ops_click_volume", &click_percent, 35.0f, 0.0f, 100.0f,
+                "%.0f %%", ImGuiSliderFlags_AlwaysClamp, 5.0f);
+            if (click_changed) {
+              bp_ui_click_set_volume(click_percent / 100.0);
+            }
+            if (ImGui::IsItemDeactivatedAfterEdit() ||
+                (click_changed && !ImGui::IsItemActive())) {
+              bp_ui_click_play();
+            }
+            Tooltip(click_volume_tip);
+
+            ImGui::EndTable();
+          }
+
+          const std::string autoExpLabel =
+              std::string(_("Auto-expand for pilot actions")) +
+              "##ground_ops_auto_expand_actions";
+          if (ToggleWithTooltip(autoExpLabel.c_str(), &auto_expand_actions,
+                                _(ground_ops_auto_expand_tooltip))) {
+            (void)conf_set_b(bp_conf, "ground_ops_auto_expand_actions",
+                             auto_expand_actions);
+            ground_ops_ui_set_auto_expand_actions(auto_expand_actions);
+          }
+        } else {
+          // Magic Squares mode: 2-row table + 1 toggle
           if (ImGui::BeginTable("##legacy_master_sub", 2,
                                 ImGuiTableFlags_SizingStretchProp,
                                 ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-            setupTwoColTable(0.46f);
+            setupTwoColTable(0.48f);
 
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
@@ -1897,10 +1818,6 @@ void SettingsWindow::buildPreferencesContent() {
                                hide_magic_squares);
           }
         }
-        if (!curLegacy) {
-          ImGui::PopStyleVar();
-        }
-        ImGui::EndDisabled();
       }
       ImGui::EndChild();
       ImGui::PopStyleVar(2);
