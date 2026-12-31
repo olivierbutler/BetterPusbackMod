@@ -1,5 +1,6 @@
 /* This fixture compiles as C++ to exercise the real SettingsWindow method. */
 #include <cassert>
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -19,6 +20,10 @@ typedef int bp_interface_mode_t;
 #define ASSERT(x) assert(x)
 #define VERIFY(x) assert(x)
 #define BP_WARN_LOG ""
+#define BP_INFO_LOG ""
+#define BP_ERROR_LOG ""
+#define CONF_DIRS bp_xpdir, "Output", "preferences"
+#define CONF_FILENAME "BetterPushback.cfg"
 #define BP_INTERFACE_MODE_CONFIG_KEY "interface_mode"
 #define BP_NW_CORE_RELOAD 1
 #define logMsg(...) ((void)0)
@@ -89,7 +94,18 @@ static bool conf_get_str(int *, const char *key, const char **value) {
 static double saved_factor;
 static void conf_set_d(int *, const char *, double value)
 { saved_factor = value; writes++; }
-static bool bp_conf_save() { saves++; return true; }
+static bool preferences_reload_required, save_success, close_success;
+static bool create_directory_recursive(const char *) { return false; }
+static bool conf_write(int *, FILE *fp) {
+    saves++;
+    return save_success && std::fputs("test preferences\n", fp) >= 0;
+}
+static int close_preferences(FILE *fp) {
+    const int result = std::fclose(fp);
+    if (close_success) return result;
+    errno = EIO;
+    return EOF;
+}
 static void bp_nosewheel_status_invalidate(int) { invalidations++; }
 static void bp_priv_disable() {
     assert(cache_shell_enabled);
@@ -141,11 +157,15 @@ public:
 static SettingsWindow window;
 static SettingsWindow *setup_window = &window;
 
+#define fclose close_preferences
 #include "reload_safety.inc"
+#undef fclose
 
 static void reset()
 {
     bp_started = planner_open = pref_active = reload_rqst = false;
+    preferences_reload_required = false;
+    save_success = close_success = true;
     interface_mode_change_rqst = legacy_magic_squares_reposition_rqst = false;
     writes = saves = schedules = invalidations = disables = enables = 0;
     hides = repositions = 0;
@@ -186,13 +206,31 @@ int main(int argc, char **argv)
             assert(!writes && !saves && !schedules && !hides);
             assert(pref_active && !reload_rqst);
         } else {
-            assert(writes == 4 && saves == 1 && schedules == 1 && hides == 1);
-            assert(!pref_active && reload_rqst);
-            bp_do_reload(0, 0, 0, NULL);
-            assert(invalidations == 1 && disables == 1 && enables == 1);
-            assert(!reload_rqst);
+            assert(writes == 4 && saves == 1 && !schedules && hides == 1);
+            assert(!pref_active && !reload_rqst);
+            assert(!invalidations && !disables && !enables);
         }
     }
+    reset();
+    pref_active = preferences_reload_required = true;
+    bp_xpdir = "blocked";
+    window.SaveConfig();
+    assert(!saves && pref_active && !hides && !schedules && !reload_rqst);
+    bp_xpdir = argv[1];
+    save_success = false;
+    window.SaveConfig();
+    assert(saves == 1 && pref_active && !hides && !schedules && !reload_rqst);
+    save_success = true;
+    close_success = false;
+    window.SaveConfig();
+    assert(saves == 2 && pref_active && !hides && !schedules && !reload_rqst);
+    close_success = true;
+    window.SaveConfig();
+    assert(saves == 3 && schedules == 1 && hides == 1);
+    assert(!pref_active && reload_rqst);
+    bp_do_reload(0, 0, 0, NULL);
+    assert(invalidations == 1 && disables == 1 && enables == 1);
+    assert(!reload_rqst);
     reset();
     bp_conf_set_save_enabled(false);
     assert(window.save_disabled);
@@ -210,11 +248,14 @@ int main(int argc, char **argv)
     for (int choice = -1; choice <= 3; choice++) {
         reset();
         window.pushback_speed_selection = choice;
+        window.legacy_routes = choice % 2 == 0;
+        window.fast_ground_handling = !window.legacy_routes;
         window.tug_model = choice % 2 == 0 ? "AnotherTowbar.tug" : "";
         assert(!writes && !saves); /* Staging and closing without Save do not write. */
         window.SaveConfig();
         assert(saved_factor == bp_pushback_speed_choice(choice));
         assert(writes == 4 && saves == 1);
+        assert(!schedules && !reload_rqst && !retire_requests);
         const char *model = bp_selected_tug_model();
         assert(window.tug_model.empty() ? model == NULL :
             model != NULL && window.tug_model == model);

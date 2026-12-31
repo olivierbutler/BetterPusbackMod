@@ -63,6 +63,9 @@
 conf_t *bp_conf = NULL;
 
 static bool_t inited = B_FALSE;
+// Some widgets update bp_conf immediately. Keep their pending reload across
+// window close/reopen until the plugin has actually read the settings again.
+static bool_t preferences_reload_required = B_FALSE;
 bool_t setup_view_callback_is_alive = B_FALSE;
 
 #define MAIN_WINDOW_W 800
@@ -813,6 +816,7 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(combowithWidth);
         if (comboList(&language_list)) {
+          preferences_reload_required = B_TRUE;
           conf_set_str(bp_conf, "lang",
                        language_list.combo_list[language_list.selected].value);
         }
@@ -831,6 +835,7 @@ void SettingsWindow::buildInterface() {
           bp_interface_mode_t requested =
               bp_interface_mode_normalize(pushback_interface_list.selected);
           if (bp_set_interface_mode(requested)) {
+            preferences_reload_required = B_TRUE;
             pushback_interface_mode = requested;
           } else {
             pushback_interface_mode = bp_get_interface_mode();
@@ -847,6 +852,7 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(combowithWidth);
         if (comboList(&crew_lang_list)) {
+          preferences_reload_required = B_TRUE;
           conf_set_i(bp_conf, "lang_pref", crew_lang_list.selected);
         }
 
@@ -874,6 +880,7 @@ void SettingsWindow::buildInterface() {
           ImGui::TableNextColumn();
           ImGui::SetNextItemWidth(combowithWidth);
           if (comboList(&monitor_list)) {
+            preferences_reload_required = B_TRUE;
             conf_set_i(bp_conf, "monitor_id", monitor_list.selected - 1);
           }
         }
@@ -1014,6 +1021,7 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         if (ImGui::Checkbox("##disco_when_done_cbox",
                             (bool *)&disco_when_done)) {
+          preferences_reload_required = B_TRUE;
           conf_set_b_per_acf((char *)"disco_when_done", disco_when_done);
         }
 
@@ -1037,6 +1045,7 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         if (ImGui::Checkbox("##ignore_check_park_cbox",
                             (bool *)&ignore_park_brake)) {
+          preferences_reload_required = B_TRUE;
           conf_set_b_per_acf((char *)"ignore_park_brake", ignore_park_brake);
         }
 
@@ -1048,6 +1057,7 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(combowithWidth);
         if (comboList(&doors_check_list)) {
+          preferences_reload_required = B_TRUE;
           conf_set_i_per_acf((char *)"doors_check", doors_check_list.selected);
         }
 
@@ -1066,6 +1076,7 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         if (ImGui::Checkbox("##hide_magic_squares_cbox",
                             (bool *)&hide_magic_squares)) {
+          preferences_reload_required = B_TRUE;
           conf_set_b_per_acf((char *)"hide_magic_squares", hide_magic_squares);
         }
 
@@ -1077,6 +1088,7 @@ void SettingsWindow::buildInterface() {
         ImGui::SetNextItemWidth(combowithWidth);
         if (ImGui::SliderInt("##magic_position", &magic_squares_height, 20, 80,
                              "%d %%", ImGuiSliderFlags_AlwaysClamp)) {
+          preferences_reload_required = B_TRUE;
           conf_set_i_per_acf((char *)"magic_squares_height",
                              magic_squares_height);
           bp_request_legacy_magic_squares_reposition();
@@ -1094,6 +1106,7 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(combowithWidth);
         if (comboList(&plg_acf_list)) {
+          preferences_reload_required = B_TRUE;
           if (plg_acf_list.selected == 0) {
             conf_set_str_per_acf((char *)"plg_acf_to_exclude", NULL);
           } else {
@@ -1140,6 +1153,7 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(combowithWidth);
         if (comboList(&hide_magic_squares_global_list)) {
+          preferences_reload_required = B_TRUE;
           (void)conf_set_i(bp_conf, "hide_magic_squares_global",
                            hide_magic_squares_global_list.selected);
         }
@@ -1157,6 +1171,7 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         if (ImGui::Checkbox("##display_marshaller",
                             (bool *)&display_marshaller)) {
+          preferences_reload_required = B_TRUE;
           (void)conf_set_b(bp_conf, "display_marshaller", display_marshaller);
         }
 
@@ -1193,6 +1208,7 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         if (ImGui::Checkbox("##always_connect_cbox",
                             (bool *)&always_connect_tug_first)) {
+          preferences_reload_required = B_TRUE;
           (void)conf_set_b(bp_conf, "always_connect_tug_first",
                            always_connect_tug_first);
         }
@@ -1205,6 +1221,7 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         if (ImGui::Checkbox("##tug_starts_next_plane",
                             (bool *)&tug_starts_next_plane)) {
+          preferences_reload_required = B_TRUE;
           (void)conf_set_b(bp_conf, "tug_starts_next_plane",
                            tug_starts_next_plane);
         }
@@ -1236,6 +1253,7 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(combowithWidth);
         if (comboList(&plg_list)) {
+          preferences_reload_required = B_TRUE;
           if (plg_list.selected == 0) {
             conf_set_str(bp_conf, "plg_to_exclude", NULL);
           } else {
@@ -1254,6 +1272,7 @@ void SettingsWindow::buildInterface() {
           bool hide_ = !dont_hide;
           if (ImGui::Checkbox("##hide_xp11_tug_cbox", (bool *)&hide_)) {
             hide_ = !hide_;
+            preferences_reload_required = B_TRUE;
             conf_set_b(bp_conf, "dont_hide_xp11_tug", hide_);
           }
         }
@@ -1283,6 +1302,7 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(combowithWidth);
         if (comboList(&radio_device_list)) {
+          preferences_reload_required = B_TRUE;
           if (radio_device_list.selected == 0) {
             conf_set_str(bp_conf, "radio_device", NULL);
           } else {
@@ -1302,6 +1322,7 @@ void SettingsWindow::buildInterface() {
         ImGui::TableNextColumn();
         ImGui::SetNextItemWidth(combowithWidth);
         if (comboList(&sound_device_list)) {
+          preferences_reload_required = B_TRUE;
           if (sound_device_list.selected == 0) {
             conf_set_str(bp_conf, "sound_device", NULL);
           } else {
@@ -1367,7 +1388,6 @@ void SettingsWindow::SaveConfig(void) {
   // Recheck at the write boundary, not only when drawing the button.
   if (!preferences_save_allowed(save_disabled))
     return;
-  SetVisible(B_FALSE);
   (void)conf_set_b(bp_conf, "legacy_route_recall", legacy_routes);
   (void)conf_set_b(bp_conf, "fast_ground_handling", fast_ground_handling);
   conf_set_d(bp_conf, "pushback_time_factor",
@@ -1378,9 +1398,12 @@ void SettingsWindow::SaveConfig(void) {
     conf_set_str(bp_conf, tug_model_key.c_str(),
         tug_model.empty() ? NULL : tug_model.c_str());
 /* BP_TUG_SELECTION_END */
-  (void)bp_conf_save();
+  if (!bp_conf_save())
+    return;
+  SetVisible(B_FALSE);
   set_pref_widget_status(B_FALSE);
-  bp_sched_reload();
+  if (preferences_reload_required)
+    bp_sched_reload();
 }
 
 SettingsWindow *setup_window = nullptr;
@@ -1436,6 +1459,7 @@ bool_t bp_conf_init(void) {
     logMsg(BP_ERROR_LOG "Unable to persist migrated Classic preferences");
 
   inited = B_TRUE;
+  preferences_reload_required = B_FALSE;
 
   fdr_find(&drs.fov_h_deg, "sim/graphics/view/field_of_view_horizontal_deg");
   fdr_find(&drs.fov_h_ratio,
@@ -1507,14 +1531,17 @@ bool_t bp_conf_save(void) {
   fp = fopen(path, "wb");
 
   if (fp != NULL) {
-    if (conf_write(bp_conf, fp)) {
+    const bool_t written = conf_write(bp_conf, fp);
+    const int close_result = fclose(fp);
+    if (written && close_result == 0) {
       logMsg(BP_INFO_LOG "Write config file %s", path);
       res = B_TRUE;
     } else {
       logMsg(BP_ERROR_LOG "Error writing configuration %s: %s", path,
              strerror(errno));
     }
-    fclose(fp);
+  } else {
+    logMsg(BP_ERROR_LOG "Cannot open configuration %s: %s", path, strerror(errno));
   }
 
   free(path);
