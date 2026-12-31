@@ -34,8 +34,14 @@ int main(int argc, char **argv)
     const auto start = Clock::now();
     auto *service = bp_airport_cache_start(argv[1], argv[2], !std::strcmp(argv[3], "force"));
     assert(service);
+    const char *prepared = bp_airport_cache_prepared_message(service);
+    if (prepared)
+        assert(std::strstr(prepared, "Airport cache HIT:") ||
+            std::strstr(prepared, "Airport cache built:"));
     bp_airport_catalog_t *catalog = nullptr;
     auto state = bp_airport_cache_poll(service, &catalog);
+    assert((prepared != nullptr) == (state == BP_CACHE_READY));
+    assert(!bp_airport_cache_prepared_message(service));
     assert(state != BP_CACHE_PENDING && bp_airport_cache_retired(service));
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
         Clock::now() - start).count();

@@ -21,6 +21,7 @@ functions = (
     "bp_do_reload", "bp_sched_reload", "XPluginEnable", "XPluginDisable",
 )
 cases = (
+    "early-hit", "early-built",
     "pending-disable", "ready-disable", "ready-then-pending-disable", "ready-reload",
     "known-master", "known-slave", "busy-retry",
     "latest-explicit-role", "classic", "ui-fallback", "tug-failure-retry",

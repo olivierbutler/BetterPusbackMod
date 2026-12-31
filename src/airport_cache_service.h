@@ -18,6 +18,8 @@ typedef enum {
 // argument is retained for the existing plugin lifecycle shell, but unused.
 bp_airport_cache_service_t *bp_airport_cache_start(const char *root,
     const char *plugin_binary, int force);
+// Borrowed success summary before ownership transfer; does not poll or activate.
+const char *bp_airport_cache_prepared_message(const bp_airport_cache_service_t *);
 // READY transfers ownership exactly once via result. Subsequent polls
 // return STOPPED with a null result. Never destroy the transferred owner here.
 bp_airport_cache_state_t bp_airport_cache_poll(bp_airport_cache_service_t *,

@@ -70,6 +70,10 @@ extern "C" bp_airport_cache_service_t *bp_airport_cache_start(const char *root,
     return s.release();
 }
 
+extern "C" const char *bp_airport_cache_prepared_message(const bp_airport_cache_service_t *s) {
+    return s && s->state == BP_CACHE_READY ? s->message : nullptr;
+}
+
 extern "C" bp_airport_cache_state_t bp_airport_cache_poll(bp_airport_cache_service_t *s,
     bp_airport_catalog_t **result) {
     if (!result) return BP_CACHE_FAILED;
