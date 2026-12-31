@@ -19,6 +19,23 @@ def without_airport_cache(repo, path, source):
     """Project only the exact reviewed cache integration out of old guards."""
     if path not in _PROJECTED:
         return source
+    if path == "src/xplane.c" and "bp_airport_cache_prepared_message(" in source:
+        # Reverse only the early logging change before checking the frozen #89 hash.
+        start = """    cache_report(_("Checking airport cache"));
+    cache_service = bp_airport_cache_start(bp_xpdir, plugin_binary, cache_force);
+    if (cache_service != NULL) {
+        // The first flight loop can arrive much later than synchronous loading.
+        const char *prepared = bp_airport_cache_prepared_message(cache_service);
+        if (prepared != NULL)
+            logMsg(BP_INFO_LOG "Airport cache: %s", prepared);
+"""
+        poll = "    if (state != BP_CACHE_READY && message != NULL && message[0] != '\\0')"
+        assert source.count(start) == source.count(poll) == 1
+        source = source.replace(start, """    cache_service = bp_airport_cache_start(bp_xpdir, plugin_binary, cache_force);
+    if (cache_service != NULL) {
+        cache_report(_("Checking airport cache"));
+""")
+        source = source.replace(poll, "    if (message != NULL && message[0] != '\\0')")
     assert hashlib.sha256(source.encode()).hexdigest() == _PROJECTED[path], path
     return subprocess.check_output(["git", "show", f"{_BASE}:{path}"],
                                    cwd=repo, text=True)
