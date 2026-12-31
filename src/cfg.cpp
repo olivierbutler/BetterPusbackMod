@@ -67,7 +67,7 @@ static bool_t inited = B_FALSE;
 bool_t setup_view_callback_is_alive = B_FALSE;
 
 #define MAIN_WINDOW_W 840
-#define MAIN_WINDOW_H 560
+#define MAIN_WINDOW_H 520
 
 #define ROUNDED 8.0f
 #define TOOLTIP_BG_COLOR ImVec4(0.2f, 0.3f, 0.8f, 1.0f)
@@ -458,6 +458,8 @@ SettingsWindow::SettingsWindow(WndMode _mode)
   mChromeConfig.enable_glass = true;
   mChromeConfig.enable_opacity = true;
   mChromeConfig.enable_cursor_toggle = true;
+  SetUnscaledChrome(0, 64);
+  SetBaselineWindowSize(MAIN_WINDOW_W, MAIN_WINDOW_H);
   const bool loaded = bp_ui_prefs().Bind("prefs_window", *this);
   ImGui::WindowChromeState &chrome = prefs_chrome_state();
   mCommittedZoom = chrome.GetZoom();
@@ -1005,7 +1007,7 @@ void SettingsWindow::buildInterface() {
     const ImGuiStyle &st = ImGui::GetStyle();
     const int reqMinH =
         chromeH +
-        static_cast<int>(std::ceil(488.0f * mCommittedZoom + st.WindowPadding.y));
+        static_cast<int>(std::ceil(432.0f * mCommittedZoom + 16.0f + st.WindowPadding.y));
     const float padX = st.WindowPadding.x * 2.0f;
     const float chromeMinW = ImGui::CalcChromeMinWidth(mChromeConfig, &host) + padX;
     const int reqMinW = (std::max)(
