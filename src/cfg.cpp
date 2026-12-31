@@ -67,7 +67,7 @@ static bool_t inited = B_FALSE;
 bool_t setup_view_callback_is_alive = B_FALSE;
 
 #define MAIN_WINDOW_W 840
-#define MAIN_WINDOW_H 650
+#define MAIN_WINDOW_H 610
 
 #define ROUNDED 8.0f
 #define TOOLTIP_BG_COLOR ImVec4(0.2f, 0.3f, 0.8f, 1.0f)
@@ -1008,7 +1008,7 @@ void SettingsWindow::buildInterface() {
     const ImGuiStyle &st = ImGui::GetStyle();
     const int reqMinH =
         chromeH +
-        static_cast<int>(std::ceil(568.0f * mCommittedZoom + st.WindowPadding.y));
+        static_cast<int>(std::ceil(532.0f * mCommittedZoom + st.WindowPadding.y));
     const float padX = st.WindowPadding.x * 2.0f;
     const float chromeMinW = ImGui::CalcChromeMinWidth(mChromeConfig, &host) + padX;
     const int reqMinW = (std::max)(
@@ -1091,9 +1091,9 @@ void SettingsWindow::buildPreferencesContent() {
     ImGui::TableSetupColumn("Control", ImGuiTableColumnFlags_WidthStretch, 1.0f - labelWeight);
   };
 
-  static const char *const kTabNames[4] = {
-      "User interface", "Settings related to the current aircraft",
-      "Miscellaneous", "Audio settings"
+  static const char *const kTabNames[3] = {
+      "Interface & Audio", "Settings related to the current aircraft",
+      "Miscellaneous"
   };
   auto drawTabNavButtons = [&](int curTab) {
     ImGui::PushFontRole(ImGui::ImFontRole::Small);
@@ -1123,7 +1123,7 @@ void SettingsWindow::buildPreferencesContent() {
     if (rightX > ImGui::GetCursorPosX()) {
       ImGui::SetCursorPosX(rightX);
     }
-    const bool hasNext = (curTab < 3);
+    const bool hasNext = (curTab < 2);
     ImGui::BeginDisabled(!hasNext);
     if (ImGui::ButtonLink(ICON_FA_ARROW_RIGHT "##bpb_tab_next",
                           ImVec2(btnW, btnH))) {
@@ -1176,12 +1176,12 @@ void SettingsWindow::buildPreferencesContent() {
   };
 
   if (ImGui::BeginTabBar("MyTabBar")) {
-    // Tab 1
+    // Tab 1: Interface & Audio (2-column Language/Crew + Audio Devices/Display + compact Ground Operations box)
     bool tab1 = ImGui::BeginTabItem(
-        _("User interface"), nullptr,
+        _("Interface & Audio"), nullptr,
         (requestedTab == 0) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None);
     ImGui::AttachItemCursor(ImGuiMouseCursor_Hand);
-    Tooltip(_("Language, ground crew audio, and Ground Operations panel settings."));
+    Tooltip(_("Language, ground crew voice & volume, OpenAL output devices, and Ground Operations panel settings."));
     if (tab1) {
       const float tabChildHeight =
           (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
@@ -1189,90 +1189,147 @@ void SettingsWindow::buildPreferencesContent() {
                           ImVec2(8.0f, scaledWinPadY));
       ImGui::BeginChild("FixedHeightArea1", ImVec2(0, tabChildHeight), true);
       ImGui::SetWindowFontScale(zoom);
-      if (ImGui::BeginTable("##main_table", 2,
-                            ImGuiTableFlags_SizingStretchProp,
+
+      if (ImGui::BeginTable("##bpb_tab1_cols", 2,
+                            ImGuiTableFlags_SizingStretchSame |
+                                ImGuiTableFlags_BordersInnerV |
+                                ImGuiTableFlags_PadOuterX,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-        setupTwoColTable(0.36f);
-
         ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(_("User interface"));
 
-        if (is_chinese) {
-          ImGui::PopFont();
-        }
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        if (comboList(&language_list)) {
-          conf_set_str(bp_conf, "lang",
-                       language_list.combo_list[language_list.selected].value);
-        }
-        if (is_chinese) {
-          ImGui::PushFont(XPImgWindow::fontChinese, 0.0f);
-        }
+        // Left Column: Language & Ground Crew
+        ImGui::TableSetColumnIndex(0);
+        ImGui::PushFontRole(ImGui::ImFontRole::Bold);
+        ImGui::TextUnformatted(_("Language & Ground Crew"));
+        ImGui::PopFontRole();
+        ImGui::Separator();
+        if (ImGui::BeginTable("##tab1_lang_tbl", 2,
+                              ImGuiTableFlags_SizingStretchProp,
+                              ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+          setupTwoColTable(0.44f);
 
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        LabelWithTooltip(_("Ground crew audio"), _(crew_language_tooltip));
-
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        if (comboList(&crew_lang_list, _(crew_language_tooltip),
-                      kCrewLangTips)) {
-          conf_set_i(bp_conf, "lang_pref", crew_lang_list.selected);
-        }
-
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        LabelWithTooltip(_("Ground crew audio volume"),
-                         _(ground_crew_audio_volume_tooltip));
-
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        float temp = bp_ground_crew_audio_volume * 100.0f;
-        const bool crewVolChanged = ImGui::MouseWheelSliderWithReset(
-            "##ground_crew_audio_volume", &temp, 100.0f, 10.0f, 100.0f,
-            "%.0f %%", ImGuiSliderFlags_AlwaysClamp, 5.0f);
-        if (crewVolChanged) {
-          bp_ground_crew_audio_volume = temp / 100.0f;
-          conf_set_f(bp_conf, "ground_crew_audio_volume",
-                     bp_ground_crew_audio_volume);
-        }
-        if (ImGui::IsItemDeactivatedAfterEdit()) {
-          mCrewVolPreviewAt = -1.0f;
-          msg_preview_volume(bp_ground_crew_audio_volume);
-        } else if (crewVolChanged && !ImGui::IsItemActive()) {
-          mCrewVolPreviewAt = XPLMGetElapsedTime() + 0.22f;
-        }
-        Tooltip(_(ground_crew_audio_volume_tooltip));
-
-        if (monitor_list.list_size) {
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
           ImGui::AlignTextToFramePadding();
-          LabelWithTooltip(_("User interface on monitor #"),
-                           _(monitor_tooltip));
-
+          ImGui::TextUnformatted(_("User interface"));
+          if (is_chinese) {
+            ImGui::PopFont();
+          }
           ImGui::TableNextColumn();
           ImGui::SetNextItemWidth(-FLT_MIN);
-          if (comboList(&monitor_list, _(monitor_tooltip))) {
-            conf_set_i(bp_conf, "monitor_id", monitor_list.selected - 1);
+          if (comboList(&language_list)) {
+            conf_set_str(bp_conf, "lang",
+                         language_list.combo_list[language_list.selected].value);
           }
+          if (is_chinese) {
+            ImGui::PushFont(XPImgWindow::fontChinese, 0.0f);
+          }
+
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::AlignTextToFramePadding();
+          LabelWithTooltip(_("Ground crew audio"), _(crew_language_tooltip));
+          ImGui::TableNextColumn();
+          ImGui::SetNextItemWidth(-FLT_MIN);
+          if (comboList(&crew_lang_list, _(crew_language_tooltip),
+                        kCrewLangTips)) {
+            conf_set_i(bp_conf, "lang_pref", crew_lang_list.selected);
+          }
+
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::AlignTextToFramePadding();
+          LabelWithTooltip(_("Crew audio volume"),
+                           _(ground_crew_audio_volume_tooltip));
+          ImGui::TableNextColumn();
+          ImGui::SetNextItemWidth(-FLT_MIN);
+          float temp = bp_ground_crew_audio_volume * 100.0f;
+          const bool crewVolChanged = ImGui::MouseWheelSliderWithReset(
+              "##ground_crew_audio_volume", &temp, 100.0f, 10.0f, 100.0f,
+              "%.0f %%", ImGuiSliderFlags_AlwaysClamp, 5.0f);
+          if (crewVolChanged) {
+            bp_ground_crew_audio_volume = temp / 100.0f;
+            conf_set_f(bp_conf, "ground_crew_audio_volume",
+                       bp_ground_crew_audio_volume);
+          }
+          if (ImGui::IsItemDeactivatedAfterEdit()) {
+            mCrewVolPreviewAt = -1.0f;
+            msg_preview_volume(bp_ground_crew_audio_volume);
+          } else if (crewVolChanged && !ImGui::IsItemActive()) {
+            mCrewVolPreviewAt = XPLMGetElapsedTime() + 0.22f;
+          }
+          Tooltip(_(ground_crew_audio_volume_tooltip));
+
+          ImGui::EndTable();
+        }
+
+        // Right Column: Audio Devices & Display
+        ImGui::TableSetColumnIndex(1);
+        ImGui::PushFontRole(ImGui::ImFontRole::Bold);
+        ImGui::TextUnformatted(_("Audio Devices & Display"));
+        ImGui::PopFontRole();
+        ImGui::Separator();
+        if (ImGui::BeginTable("##tab1_dev_tbl", 2,
+                              ImGuiTableFlags_SizingStretchProp,
+                              ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+          setupTwoColTable(0.44f);
+
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::AlignTextToFramePadding();
+          ImGui::TextUnformatted(_("Radio output device"));
+          ImGui::TableNextColumn();
+          ImGui::SetNextItemWidth(-FLT_MIN);
+          if (comboList(&radio_device_list)) {
+            if (radio_device_list.selected == 0) {
+              conf_set_str(bp_conf, "radio_device", NULL);
+            } else {
+              conf_set_str(
+                  bp_conf, "radio_device",
+                  radio_device_list.combo_list[radio_device_list.selected].value);
+            }
+          }
+
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::AlignTextToFramePadding();
+          ImGui::TextUnformatted(_("Sound output device"));
+          ImGui::TableNextColumn();
+          ImGui::SetNextItemWidth(-FLT_MIN);
+          if (comboList(&sound_device_list)) {
+            if (sound_device_list.selected == 0) {
+              conf_set_str(bp_conf, "sound_device", NULL);
+            } else {
+              conf_set_str(
+                  bp_conf, "sound_device",
+                  sound_device_list.combo_list[sound_device_list.selected].value);
+            }
+          }
+
+          if (monitor_list.list_size) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            LabelWithTooltip(_("UI monitor #"), _(monitor_tooltip));
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (comboList(&monitor_list, _(monitor_tooltip))) {
+              conf_set_i(bp_conf, "monitor_id", monitor_list.selected - 1);
+            }
+          }
+
+          ImGui::EndTable();
         }
 
         ImGui::EndTable();
       }
 
-      // Ground Operations panel controls (dimmed when Magic Squares (legacy) is active below).
-      // Use exact analytical height so Frame 1 renders at final size with zero AutoResizeY bounce.
+      // Ground Operations panel controls (compact 2-column cutout, exact analytical height)
       const float groundOpsBoxH = std::ceil(
           boxPadY * 2.0f + ImGui::GetTextLineHeight() + 1.0f +
           scaledItemSpY * 3.0f +
-          (singleFrameH + baseStyle.CellPadding.y * 2.0f) * 2.0f +
-          singleFrameH + 4.0f);
+          (singleFrameH + baseStyle.CellPadding.y * 2.0f) +
+          singleFrameH + 6.0f);
       ImGui::Dummy(ImVec2(0.0f, std::round(4.0f * zoom)));
       ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
@@ -1297,64 +1354,79 @@ void SettingsWindow::buildPreferencesContent() {
           ImGui::PushStyleVar(ImGuiStyleVar_Alpha,
                               ImGui::GetStyle().Alpha * BUTTON_DISABLED);
         }
-        if (ImGui::BeginTable("##ground_ops_sub", 2,
-                              ImGuiTableFlags_SizingStretchProp,
+        if (ImGui::BeginTable("##ground_ops_cols", 2,
+                              ImGuiTableFlags_SizingStretchSame |
+                                  ImGuiTableFlags_BordersInnerV |
+                                  ImGuiTableFlags_PadOuterX,
                               ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-          setupTwoColTable(0.38f);
-
           ImGui::TableNextRow();
-          ImGui::TableNextColumn();
-          ImGui::AlignTextToFramePadding();
-          LabelWithTooltip(_("Ground Operations interface size"),
-                           _(ground_ops_ui_size_tooltip));
-          ImGui::TableNextColumn();
-          ImGui::SetNextItemWidth(-FLT_MIN);
-          if (comboList(&ground_ops_ui_size_list,
-                        _(ground_ops_ui_size_tooltip), kGroundOpsSizeTips)) {
-            ground_ops_ui_size = ground_ops_ui_size_list.selected;
-            conf_set_i(bp_conf, "ground_ops_ui_size", ground_ops_ui_size);
-            ground_ops_ui_set_size(
-                static_cast<ground_ops_ui_size_t>(ground_ops_ui_size));
+          ImGui::TableSetColumnIndex(0);
+          if (ImGui::BeginTable("##ground_ops_left", 2,
+                                ImGuiTableFlags_SizingStretchProp,
+                                ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+            setupTwoColTable(0.42f);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            LabelWithTooltip(_("Interface size"), _(ground_ops_ui_size_tooltip));
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (comboList(&ground_ops_ui_size_list,
+                          _(ground_ops_ui_size_tooltip), kGroundOpsSizeTips)) {
+              ground_ops_ui_size = ground_ops_ui_size_list.selected;
+              conf_set_i(bp_conf, "ground_ops_ui_size", ground_ops_ui_size);
+              ground_ops_ui_set_size(
+                  static_cast<ground_ops_ui_size_t>(ground_ops_ui_size));
+            }
+            ImGui::EndTable();
+          }
+          {
+            const std::string autoExpLabel =
+                std::string(_("Auto-expand for pilot actions")) +
+                "##ground_ops_auto_expand_actions";
+            if (ToggleWithTooltip(autoExpLabel.c_str(), &auto_expand_actions,
+                                  _(ground_ops_auto_expand_tooltip))) {
+              (void)conf_set_b(bp_conf, "ground_ops_auto_expand_actions",
+                               auto_expand_actions);
+              ground_ops_ui_set_auto_expand_actions(auto_expand_actions);
+            }
           }
 
-          const char *click_volume_tip = _(
-              "Ground Operations button clicks only. 0% mutes clicks.\n"
-              "Changes apply immediately; use Save preferences to keep them.\n"
-              "Release the slider (or scroll) to preview the selected volume.");
-
-          ImGui::TableNextRow();
-          ImGui::TableNextColumn();
-          ImGui::AlignTextToFramePadding();
-          LabelWithTooltip(_("Button click volume"), click_volume_tip);
-          ImGui::TableNextColumn();
-          ImGui::SetNextItemWidth(-FLT_MIN);
-          float click_percent =
-              static_cast<float>(bp_ui_click_get_volume() * 100.0);
-          bool click_changed = ImGui::MouseWheelSliderWithReset(
-              "##ground_ops_click_volume", &click_percent, 35.0f, 0.0f, 100.0f,
-              "%.0f %%", ImGuiSliderFlags_AlwaysClamp, 5.0f);
-          if (click_changed) {
-            bp_ui_click_set_volume(click_percent / 100.0);
+          ImGui::TableSetColumnIndex(1);
+          {
+            const char *click_volume_tip = _(
+                "Ground Operations button clicks only. 0% mutes clicks.\n"
+                "Changes apply immediately; use Save preferences to keep them.\n"
+                "Release the slider (or scroll) to preview the selected volume.");
+            if (ImGui::BeginTable("##ground_ops_right", 2,
+                                  ImGuiTableFlags_SizingStretchProp,
+                                  ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+              setupTwoColTable(0.44f);
+              ImGui::TableNextRow();
+              ImGui::TableNextColumn();
+              ImGui::AlignTextToFramePadding();
+              LabelWithTooltip(_("Button click volume"), click_volume_tip);
+              ImGui::TableNextColumn();
+              ImGui::SetNextItemWidth(-FLT_MIN);
+              float click_percent =
+                  static_cast<float>(bp_ui_click_get_volume() * 100.0);
+              bool click_changed = ImGui::MouseWheelSliderWithReset(
+                  "##ground_ops_click_volume", &click_percent, 35.0f, 0.0f, 100.0f,
+                  "%.0f %%", ImGuiSliderFlags_AlwaysClamp, 5.0f);
+              if (click_changed) {
+                bp_ui_click_set_volume(click_percent / 100.0);
+              }
+              if (ImGui::IsItemDeactivatedAfterEdit() ||
+                  (click_changed && !ImGui::IsItemActive())) {
+                bp_ui_click_play();
+              }
+              Tooltip(click_volume_tip);
+              ImGui::EndTable();
+            }
           }
-          if (ImGui::IsItemDeactivatedAfterEdit() ||
-              (click_changed && !ImGui::IsItemActive())) {
-            bp_ui_click_play();
-          }
-          Tooltip(click_volume_tip);
 
           ImGui::EndTable();
         }
-
-        const std::string autoExpLabel =
-            std::string(_("Auto-expand for pilot actions")) +
-            "##ground_ops_auto_expand_actions";
-        if (ToggleWithTooltip(autoExpLabel.c_str(), &auto_expand_actions,
-                              _(ground_ops_auto_expand_tooltip))) {
-          (void)conf_set_b(bp_conf, "ground_ops_auto_expand_actions",
-                           auto_expand_actions);
-          ground_ops_ui_set_auto_expand_actions(auto_expand_actions);
-        }
-
         if (isLegacyMode) {
           ImGui::PopStyleVar();
         }
@@ -1368,6 +1440,8 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::PopStyleVar();
       ImGui::EndTabItem();
     }
+
+    // Tab 2: Settings related to the current aircraft (clear loaded-aircraft badge + 2-column layout)
     bool tab2 = ImGui::BeginTabItem(
         _("Settings related to the current aircraft"), nullptr,
         (requestedTab == 1) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None);
@@ -1381,66 +1455,110 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::BeginChild("FixedHeightArea2", ImVec2(0, tabChildHeight), true);
       ImGui::SetWindowFontScale(zoom);
 
-      // Per-aircraft switches directly beside their labels (zero gap).
+      // Show the active aircraft scope clearly at the top of Tab 2.
       {
-        const std::string discoLabel =
-            std::string(_("Auto disconnect when done")) +
-            "##disco_when_done_cbox";
-        if (ToggleWithTooltip(discoLabel.c_str(), &disco_when_done,
-                              _(disco_when_done_tooltip))) {
-          conf_set_b_per_acf((char *)"disco_when_done", disco_when_done);
-        }
-
-        const std::string brakeLabel =
-            std::string(_("Ignore \"parking brake set\" check")) +
-            "##ignore_check_park_cbox";
-        if (ToggleWithTooltip(brakeLabel.c_str(), &ignore_park_brake,
-                              _(ignore_park_brake_tooltip))) {
-          conf_set_b_per_acf((char *)"ignore_park_brake", ignore_park_brake);
+        char curAcf[512] = "";
+        char curAcfPath[512] = "";
+        XPLMGetNthAircraftModel(0, curAcf, curAcfPath);
+        ImGui::PushFontRole(ImGui::ImFontRole::Bold);
+        ImGui::TextUnformatted(_("Applies to:"));
+        ImGui::PopFontRole();
+        ImGui::SameLine(0.0f, std::round(6.0f * zoom));
+        if (per_aircraft_is_global) {
+          ImGui::Markdown::Text("<pill=#5c6bc0>GLOBAL (per_aircraft_is_global)</pill>");
+        } else if (curAcf[0] != '\0') {
+          const std::string acfPill =
+              std::string("<pill=#2e7d32>") + curAcf + "</pill>";
+          ImGui::Markdown::Text(acfPill);
+        } else {
+          ImGui::Markdown::Text("<pill=#607d8b>No aircraft loaded</pill>");
         }
       }
-
-      ImGui::Dummy(ImVec2(0.0f, std::round(4.0f * zoom)));
       ImGui::Separator();
-      ImGui::Dummy(ImVec2(0.0f, std::round(4.0f * zoom)));
+      ImGui::Dummy(ImVec2(0.0f, std::round(2.0f * zoom)));
 
-      if (ImGui::BeginTable("##aircraft_settings", 2,
-                            ImGuiTableFlags_SizingStretchProp,
+      if (ImGui::BeginTable("##bpb_tab2_cols", 2,
+                            ImGuiTableFlags_SizingStretchSame |
+                                ImGuiTableFlags_BordersInnerV |
+                                ImGuiTableFlags_PadOuterX,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-        setupTwoColTable(0.38f);
-
         ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        LabelWithTooltip(_("Doors/GPU/ASU check"), _(doors_check_tooltip));
 
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        if (comboList(&doors_check_list, _(doors_check_tooltip),
-                      kDoorsCheckTips)) {
-          conf_set_i_per_acf((char *)"doors_check", doors_check_list.selected);
+        // Left Column: Per-aircraft switches
+        ImGui::TableSetColumnIndex(0);
+        ImGui::PushFontRole(ImGui::ImFontRole::Bold);
+        ImGui::TextUnformatted(_("Pushback Behavior"));
+        ImGui::PopFontRole();
+        ImGui::Separator();
+        {
+          const std::string discoLabel =
+              std::string(_("Auto disconnect when done")) +
+              "##disco_when_done_cbox";
+          if (ToggleWithTooltip(discoLabel.c_str(), &disco_when_done,
+                                _(disco_when_done_tooltip))) {
+            conf_set_b_per_acf((char *)"disco_when_done", disco_when_done);
+          }
+
+          const std::string brakeLabel =
+              std::string(_("Ignore \"parking brake set\" check")) +
+              "##ignore_check_park_cbox";
+          if (ToggleWithTooltip(brakeLabel.c_str(), &ignore_park_brake,
+                                _(ignore_park_brake_tooltip))) {
+            conf_set_b_per_acf((char *)"ignore_park_brake", ignore_park_brake);
+          }
         }
 
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        LabelWithTooltip(_("ACF Plugin Exclusion (Experimental)"),
-                         _(plugin_acf_tooltip));
+        // Right Column: Per-aircraft checks & exclusions (proportionally sized)
+        ImGui::TableSetColumnIndex(1);
+        ImGui::PushFontRole(ImGui::ImFontRole::Bold);
+        ImGui::TextUnformatted(_("Checks & Exclusions"));
+        ImGui::PopFontRole();
+        ImGui::Separator();
+        if (ImGui::BeginTable("##aircraft_settings", 2,
+                              ImGuiTableFlags_SizingStretchProp,
+                              ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+          setupTwoColTable(0.46f);
 
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        if (comboList(&plg_acf_list, _(plugin_acf_tooltip))) {
-          if (plg_acf_list.selected == 0) {
-            conf_set_str_per_acf((char *)"plg_acf_to_exclude", NULL);
-          } else {
-            conf_set_str_per_acf(
-                (char *)"plg_acf_to_exclude",
-                (char *)plg_acf_list.combo_list[plg_acf_list.selected].value);
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::AlignTextToFramePadding();
+          LabelWithTooltip(_("Doors/GPU/ASU check"), _(doors_check_tooltip));
+          ImGui::TableNextColumn();
+          ImGui::SetNextItemWidth(-FLT_MIN);
+          if (comboList(&doors_check_list, _(doors_check_tooltip),
+                        kDoorsCheckTips)) {
+            conf_set_i_per_acf((char *)"doors_check", doors_check_list.selected);
           }
+
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::AlignTextToFramePadding();
+          LabelWithTooltip(_("ACF Plugin Exclusion"), _(plugin_acf_tooltip));
+          ImGui::TableNextColumn();
+          ImGui::SetNextItemWidth(-FLT_MIN);
+          if (comboList(&plg_acf_list, _(plugin_acf_tooltip))) {
+            if (plg_acf_list.selected == 0) {
+              conf_set_str_per_acf((char *)"plg_acf_to_exclude", NULL);
+            } else {
+              conf_set_str_per_acf(
+                  (char *)"plg_acf_to_exclude",
+                  (char *)plg_acf_list.combo_list[plg_acf_list.selected].value);
+            }
+          }
+
+          ImGui::EndTable();
         }
 
         ImGui::EndTable();
       }
+
+      ImGui::Dummy(ImVec2(0.0f, std::round(6.0f * zoom)));
+      ImGui::PushFontRole(ImGui::ImFontRole::Small);
+      ImGui::TextDisabled(
+          "%s",
+          _("Note: per-aircraft Magic Squares (legacy) visibility and height are "
+            "located inside the Pushback Interface drawer below."));
+      ImGui::PopFontRole();
 
       drawTabNavButtons(1);
       ImGui::EndChild();
@@ -1448,6 +1566,7 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::EndTabItem();
     }
 
+    // Tab 3: Miscellaneous (2-column toggles + 2-column compact speed & eye-tracker controls)
     bool tab3 = ImGui::BeginTabItem(
         _("Miscellaneous"), nullptr,
         (requestedTab == 2) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None);
@@ -1469,6 +1588,10 @@ void SettingsWindow::buildPreferencesContent() {
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
+        ImGui::PushFontRole(ImGui::ImFontRole::Bold);
+        ImGui::TextUnformatted(_("Ground Handling & Routes"));
+        ImGui::PopFontRole();
+        ImGui::Separator();
         {
           const std::string marshLabel =
               std::string(_("Display marshaller")) + "##display_marshaller";
@@ -1489,6 +1612,10 @@ void SettingsWindow::buildPreferencesContent() {
         }
 
         ImGui::TableSetColumnIndex(1);
+        ImGui::PushFontRole(ImGui::ImFontRole::Bold);
+        ImGui::TextUnformatted(_("Tug Staging"));
+        ImGui::PopFontRole();
+        ImGui::Separator();
         {
           const std::string connLabel =
               std::string(_("Always connect the tug first")) +
@@ -1523,121 +1650,80 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::EndTable();
       }
 
-      ImGui::Dummy(ImVec2(0.0f, std::round(4.0f * zoom)));
+      ImGui::Dummy(ImVec2(0.0f, std::round(6.0f * zoom)));
       ImGui::Separator();
       ImGui::Dummy(ImVec2(0.0f, std::round(4.0f * zoom)));
 
-      if (ImGui::BeginTable("##Miscellaneous", 2,
-                            ImGuiTableFlags_SizingStretchProp,
+      // Compact 2-column row for Pushback speed & Eye Tracker Plugin Exclusion (no 500px stretch)
+      if (ImGui::BeginTable("##misc_bottom_cols", 2,
+                            ImGuiTableFlags_SizingStretchSame |
+                                ImGuiTableFlags_BordersInnerV |
+                                ImGuiTableFlags_PadOuterX,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-        setupTwoColTable(0.36f);
-
         ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        LabelWithTooltip(_("Pushback speed"), _(pushback_speed_tooltip));
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        const char *speed_choices[] = {_("Normal (1x)"), _("1.5x"), _("2x")};
-        (void)ImGui::MouseWheelComboWithReset("##pushback_time_factor",
-                                              &pushback_speed_selection, 0,
-                                              speed_choices, 3, -1, false,
-                                              nullptr, kSpeedTips);
-        {
-          const ImVec2 rMin = ImGui::GetItemRectMin();
-          const ImVec2 rMax = ImGui::GetItemRectMax();
-          const float resetZoneW = ImGui::GetFrameHeight() * 1.25f;
-          const bool popupOpen =
-              ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
-          const bool overClosedCombo =
-              !popupOpen && !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
-              (rMax.x - resetZoneW > rMin.x) &&
-              ImGui::IsMouseHoveringRect(
-                  rMin, ImVec2(rMax.x - resetZoneW, rMax.y)) &&
-              ImGui::IsWindowHovered(
-                  ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-          ImGui::TimedTooltip::TextMDProxy(
-              ImGui::GetID("##pushback_speed_closed_tip"), overClosedCombo,
-              "%s", _(pushback_speed_tooltip));
+        ImGui::TableSetColumnIndex(0);
+        if (ImGui::BeginTable("##misc_speed_tbl", 2,
+                              ImGuiTableFlags_SizingStretchProp,
+                              ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+          setupTwoColTable(0.42f);
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::AlignTextToFramePadding();
+          LabelWithTooltip(_("Pushback speed"), _(pushback_speed_tooltip));
+          ImGui::TableNextColumn();
+          ImGui::SetNextItemWidth(-FLT_MIN);
+          const char *speed_choices[] = {_("Normal (1x)"), _("1.5x"), _("2x")};
+          (void)ImGui::MouseWheelComboWithReset("##pushback_time_factor",
+                                                &pushback_speed_selection, 0,
+                                                speed_choices, 3, -1, false,
+                                                nullptr, kSpeedTips);
+          {
+            const ImVec2 rMin = ImGui::GetItemRectMin();
+            const ImVec2 rMax = ImGui::GetItemRectMax();
+            const float resetZoneW = ImGui::GetFrameHeight() * 1.25f;
+            const bool popupOpen =
+                ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+            const bool overClosedCombo =
+                !popupOpen && !ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+                (rMax.x - resetZoneW > rMin.x) &&
+                ImGui::IsMouseHoveringRect(
+                    rMin, ImVec2(rMax.x - resetZoneW, rMax.y)) &&
+                ImGui::IsWindowHovered(
+                    ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+            ImGui::TimedTooltip::TextMDProxy(
+                ImGui::GetID("##pushback_speed_closed_tip"), overClosedCombo,
+                "%s", _(pushback_speed_tooltip));
+          }
+          ImGui::EndTable();
         }
 
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        LabelWithTooltip(_("Eye Tracker Plugin Exclusion"),
-                         _(eye_tracker_tooltip));
-
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        if (comboList(&plg_list, _(eye_tracker_tooltip))) {
-          if (plg_list.selected == 0) {
-            conf_set_str(bp_conf, "plg_to_exclude", NULL);
-          } else {
-            conf_set_str(bp_conf, "plg_to_exclude",
-                         plg_list.combo_list[plg_list.selected].value);
+        ImGui::TableSetColumnIndex(1);
+        if (ImGui::BeginTable("##misc_eyetrack_tbl", 2,
+                              ImGuiTableFlags_SizingStretchProp,
+                              ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+          setupTwoColTable(0.46f);
+          ImGui::TableNextRow();
+          ImGui::TableNextColumn();
+          ImGui::AlignTextToFramePadding();
+          LabelWithTooltip(_("Eye Tracker Exclusion"),
+                           _(eye_tracker_tooltip));
+          ImGui::TableNextColumn();
+          ImGui::SetNextItemWidth(-FLT_MIN);
+          if (comboList(&plg_list, _(eye_tracker_tooltip))) {
+            if (plg_list.selected == 0) {
+              conf_set_str(bp_conf, "plg_to_exclude", NULL);
+            } else {
+              conf_set_str(bp_conf, "plg_to_exclude",
+                           plg_list.combo_list[plg_list.selected].value);
+            }
           }
+          ImGui::EndTable();
         }
 
         ImGui::EndTable();
       }
 
       drawTabNavButtons(2);
-      ImGui::EndChild();
-      ImGui::PopStyleVar();
-      ImGui::EndTabItem();
-    }
-    bool tab4 = ImGui::BeginTabItem(
-        _("Audio settings"), nullptr,
-        (requestedTab == 3) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None);
-    ImGui::AttachItemCursor(ImGuiMouseCursor_Hand);
-    Tooltip(_("Select dedicated OpenAL output devices for ground-crew radio and tug sound effects."));
-    if (tab4) {
-      const float tabChildHeight =
-          (std::max)(120.0f, ImGui::GetContentRegionAvail().y - footerHeight);
-      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
-                          ImVec2(8.0f, scaledWinPadY));
-      ImGui::BeginChild("FixedHeightArea4", ImVec2(0, tabChildHeight), true);
-      ImGui::SetWindowFontScale(zoom);
-      if (ImGui::BeginTable("##audio_settings", 2,
-                            ImGuiTableFlags_SizingStretchProp,
-                            ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-        setupTwoColTable(0.34f);
-
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(_("Radio output device"));
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        if (comboList(&radio_device_list)) {
-          if (radio_device_list.selected == 0) {
-            conf_set_str(bp_conf, "radio_device", NULL);
-          } else {
-            conf_set_str(
-                bp_conf, "radio_device",
-                radio_device_list.combo_list[radio_device_list.selected].value);
-          }
-        }
-
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(_("Sound output device"));
-        ImGui::TableNextColumn();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        if (comboList(&sound_device_list)) {
-          if (sound_device_list.selected == 0) {
-            conf_set_str(bp_conf, "sound_device", NULL);
-          } else {
-            conf_set_str(
-                bp_conf, "sound_device",
-                sound_device_list.combo_list[sound_device_list.selected].value);
-          }
-        }
-
-        ImGui::EndTable();
-      }
-      drawTabNavButtons(3);
       ImGui::EndChild();
       ImGui::PopStyleVar();
       ImGui::EndTabItem();
@@ -1659,8 +1745,8 @@ void SettingsWindow::buildPreferencesContent() {
   if (ImGui::BeginTable("##bpb_lower_bar", 3, ImGuiTableFlags_SizingStretchProp,
                         ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
     ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthStretch, 0.25f);
-    ImGui::TableSetupColumn("Spacer", ImGuiTableColumnFlags_WidthStretch, 0.19f);
-    ImGui::TableSetupColumn("Interface", ImGuiTableColumnFlags_WidthStretch, 0.56f);
+    ImGui::TableSetupColumn("Spacer", ImGuiTableColumnFlags_WidthStretch, 0.17f);
+    ImGui::TableSetupColumn("Interface", ImGuiTableColumnFlags_WidthStretch, 0.58f);
     ImGui::TableNextRow();
 
     // Left column: stacked color-accented action buttons
@@ -1786,7 +1872,7 @@ void SettingsWindow::buildPreferencesContent() {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
-            LabelWithTooltip(_("Magic squares position"),
+            LabelWithTooltip(_("Magic squares position (this aircraft)"),
                              _(magic_squares_height_tooltip));
             ImGui::TableNextColumn();
             ImGui::SetNextItemWidth(-FLT_MIN);

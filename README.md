@@ -200,7 +200,7 @@ $ ./tests/run_all_tests.sh
 
 ## User guide
 
-See [Documentation/USER_GUIDE.md](Documentation/USER_GUIDE.md) for installation, the Ground Operations
+See [Documentation/md/USER_GUIDE.md](Documentation/md/USER_GUIDE.md) (and the companion PDF in [Documentation/BetterPushback_User_Guide.pdf](Documentation/BetterPushback_User_Guide.pdf)) for installation, the Ground Operations
 color language, the normal pushback workflow, saved routes, Pause/Resume,
 Emergency Tow, recovery controls, and the current/future roadmap.
 

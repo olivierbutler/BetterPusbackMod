@@ -49,18 +49,28 @@ public:
         SetFallbackMarkdown(
             "# BetterPushback User Guide\n\n"
             "> [!WARNING]\n"
-            "> `Documentation/USER_GUIDE.md` was not found in the BetterPushback plugin folder.\n\n"
+            "> `Documentation/md/USER_GUIDE.md` was not found in the BetterPushback plugin folder.\n\n"
             "Make sure the complete release `BetterPushback` folder (including "
-            "`Documentation/USER_GUIDE.md` and `Documentation/BetterPushback_User_Guide.pdf`) is installed under "
+            "`Documentation/md/USER_GUIDE.md` and `Documentation/BetterPushback_User_Guide.pdf`) is installed under "
             "`X-Plane/Resources/plugins/BetterPushback/`.\n");
         {
+            char *mdSubPath = mkpathname(bp_xpdir, bp_plugindir, "Documentation",
+                                         "md", "USER_GUIDE.md", NULL);
+            const bool hasMdSub = (mdSubPath != nullptr && file_exists(mdSubPath, nullptr));
+            free(mdSubPath);
+
             char *docPath = mkpathname(bp_xpdir, bp_plugindir, "Documentation",
                                        "USER_GUIDE.md", NULL);
             const bool hasDocDir = (docPath != nullptr && file_exists(docPath, nullptr));
             free(docPath);
-            LoadMarkdownFile(hasDocDir ? "Documentation/USER_GUIDE.md" : "USER_GUIDE.md");
-            SetCompanionPdfPath(hasDocDir ? "Documentation/BetterPushback_User_Guide.pdf"
-                                          : "BetterPushback_User_Guide.pdf");
+
+            const char *mdRel = hasMdSub
+                                    ? "Documentation/md/USER_GUIDE.md"
+                                    : (hasDocDir ? "Documentation/USER_GUIDE.md" : "USER_GUIDE.md");
+            LoadMarkdownFile(mdRel);
+            SetCompanionPdfPath((hasMdSub || hasDocDir)
+                                    ? "Documentation/BetterPushback_User_Guide.pdf"
+                                    : "BetterPushback_User_Guide.pdf");
         }
         SetAutoReloadOnDiskChange(true);
 
