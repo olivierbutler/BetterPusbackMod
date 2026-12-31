@@ -4,6 +4,7 @@
 #include "source_io.hpp"
 #include <cerrno>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -13,6 +14,7 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <winioctl.h>
 #include <fcntl.h>
 #include <io.h>
 #else
@@ -263,10 +265,14 @@ static bool absent(const std::string &p, DWORD error)
     return true;
 }
 
-static bool inspect(const std::string &p, bool dir, Metadata &m)
+static bool inspect(const std::string &p, bool dir, Metadata &m, bool required = false)
 {
     Native h(open_native(p, dir));
-    if (h.h == INVALID_HANDLE_VALUE) return !absent(p, GetLastError());
+    if (h.h == INVALID_HANDLE_VALUE) {
+        DWORD error = GetLastError();
+        if (required) win_error("open scenery apt.dat", error);
+        return !absent(p, error);
+    }
     m = metadata(h.h, dir);
     h.close();
     return true;
@@ -382,7 +388,7 @@ static bool absent(const std::string &p, int error)
     return true;
 }
 
-static bool inspect(const std::string &p, bool dir, Metadata &m)
+static bool inspect(const std::string &p, bool dir, Metadata &m, bool required = false)
 {
     check_path(p);
     if (!dir) {
@@ -391,7 +397,10 @@ static bool inspect(const std::string &p, bool dir, Metadata &m)
         // An open-only failure (e.g. a temporary write lease) is not tested
         // by this probe; unchanged cached facts do not require a content read.
         struct stat s;
-        if (stat(p.c_str(), &s)) return !absent(p, errno);
+        if (stat(p.c_str(), &s)) {
+            if (required) posix_error("inspect scenery apt.dat");
+            return !absent(p, errno);
+        }
         m = metadata(s, false);
         if (faccessat(AT_FDCWD, p.c_str(), R_OK, AT_EACCESS)) {
             if (errno == ENOENT) fail("RETRY: source disappeared during metadata probe");
@@ -481,6 +490,278 @@ bool probe_directory(const std::string &p, Metadata &out)
 bool probe_file(const std::string &p, Metadata &out)
 {
     return inspect(p, false, out);
+}
+
+namespace {
+
+// Keep package reachability separate from source identity. In particular,
+// absent() walks parents with the strict FileIdInfo probe on Windows.
+[[noreturn]] void package_changed(const std::string &path)
+{
+    fail("RETRY: scenery directory unavailable or changed: " + path);
+}
+
+#ifdef _WIN32
+using Handle = std::unique_ptr<Native>;
+
+Handle open_package_dir(const std::wstring &path, bool nofollow, bool shared_delete = false,
+    bool list = true)
+{
+    Handle dir(new Native(CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES |
+        (list ? FILE_LIST_DIRECTORY : 0),
+        FILE_SHARE_READ | FILE_SHARE_WRITE | (shared_delete ? FILE_SHARE_DELETE : 0),
+        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS |
+        (nofollow ? FILE_FLAG_OPEN_REPARSE_POINT : 0), nullptr)));
+    if (dir->h == INVALID_HANDLE_VALUE) win_error("open scenery directory");
+    return dir;
+}
+
+FILE_BASIC_INFO package_info(HANDLE h)
+{
+    FILE_BASIC_INFO basic;
+    FILE_STANDARD_INFO standard;
+    if (GetFileType(h) != FILE_TYPE_DISK ||
+        !GetFileInformationByHandleEx(h, FileStandardInfo, &standard, sizeof(standard)) ||
+        !GetFileInformationByHandleEx(h, FileBasicInfo, &basic, sizeof(basic)))
+        win_error("inspect scenery directory");
+    if (!standard.Directory || standard.DeletePending ||
+        (basic.FileAttributes & FILE_ATTRIBUTE_OFFLINE))
+        fail("unavailable scenery directory");
+    return basic;
+}
+
+std::wstring target_path(HANDLE h, DWORD format)
+{
+    std::vector<wchar_t> text(32768);
+    DWORD n = GetFinalPathNameByHandleW(h, text.data(), DWORD(text.size()), format);
+    if (!n || n >= text.size()) win_error("resolve scenery directory");
+    return std::wstring(text.data(), n);
+}
+
+std::vector<unsigned char> reparse_data(HANDLE h)
+{
+    std::vector<unsigned char> bytes(MAXIMUM_REPARSE_DATA_BUFFER_SIZE);
+    DWORD n = 0;
+    if (!DeviceIoControl(h, FSCTL_GET_REPARSE_POINT, nullptr, 0,
+            bytes.data(), DWORD(bytes.size()), &n, nullptr) || n < 8)
+        win_error("read scenery link");
+    bytes.resize(n);
+    return bytes;
+}
+
+// A mounted volume can already hold delete access to the mount point.
+// Only its link may share deletion, never the directory behind it.
+Handle guard_component(const std::wstring &path, bool list)
+{
+    HANDLE h = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES | (list ? FILE_LIST_DIRECTORY : 0),
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h != INVALID_HANDLE_VALUE) return Handle(new Native(h));
+    DWORD error = GetLastError();
+    if (error != ERROR_SHARING_VIOLATION) win_error("guard scenery component", error);
+    Handle link = open_package_dir(path, true, true, list);
+    FILE_ATTRIBUTE_TAG_INFO tag;
+    if (!GetFileInformationByHandleEx(link->h, FileAttributeTagInfo, &tag, sizeof(tag)) ||
+        tag.ReparseTag != IO_REPARSE_TAG_MOUNT_POINT ||
+        target_path(open_package_dir(path, false, false, list)->h, VOLUME_NAME_NONE) != L"\\")
+        win_error("guard scenery component", error);
+    return link;
+}
+
+class PackageDir {
+    std::wstring native_;
+    std::vector<Handle> guards_;
+    std::vector<std::pair<std::wstring, std::vector<unsigned char>>> links_;
+    Handle dir_;
+    FILE_BASIC_INFO initial_;
+    std::wstring target_;
+
+    void guard_path()
+    {
+        size_t start = 7; // Skip the extended drive root.
+        if (native_.compare(0, 8, L"\\\\?\\UNC\\") == 0) {
+            size_t server = native_.find(L'\\', 8);
+            if (server == std::wstring::npos) package_changed(path);
+            size_t share = native_.find(L'\\', server + 1);
+            if (share == std::wstring::npos) return;
+            start = share + 1;
+        }
+        for (size_t i = start; i <= native_.size(); ++i) {
+            if (i != native_.size() && native_[i] != L'\\') continue;
+            auto part = native_.substr(0, i);
+            // Traversal does not imply permission to list a parent directory.
+            if (i != native_.size()) {
+                DWORD attributes = GetFileAttributesW(part.c_str());
+                if (attributes == INVALID_FILE_ATTRIBUTES) win_error("inspect scenery parent");
+                if (!(attributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+            }
+            auto guard = guard_component(part, i == native_.size());
+            if (package_info(guard->h).FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+                links_.emplace_back(part, reparse_data(guard->h));
+            guards_.push_back(std::move(guard));
+        }
+    }
+
+    bool find_child(const std::wstring &child) const
+    {
+        WIN32_FIND_DATAW data;
+        HANDLE search = FindFirstFileW(child.c_str(), &data);
+        if (search == INVALID_HANDLE_VALUE) {
+            DWORD error = GetLastError();
+            if (error != ERROR_FILE_NOT_FOUND) win_error("find scenery child", error);
+            return false;
+        }
+        if (!FindClose(search)) win_error("close scenery search");
+        if (data.dwFileAttributes & FILE_ATTRIBUTE_OFFLINE) package_changed(path);
+        return true;
+    }
+
+public:
+    const std::string path;
+    explicit PackageDir(const std::string &p, const PackageDir * = nullptr)
+        : native_(wide_path(p)), path(p)
+    {
+        guard_path();
+        dir_ = open_package_dir(native_, false);
+        initial_ = package_info(dir_->h);
+        if (!links_.empty()) target_ = target_path(dir_->h, VOLUME_NAME_NT);
+    }
+
+    void verify() const
+    {
+        auto current = open_package_dir(native_, false);
+        auto held = package_info(dir_->h);
+        auto now = package_info(current->h);
+        if ((!target_.empty() && target_path(current->h, VOLUME_NAME_NT) != target_) ||
+            held.ChangeTime.QuadPart != initial_.ChangeTime.QuadPart ||
+            now.ChangeTime.QuadPart != initial_.ChangeTime.QuadPart ||
+            now.CreationTime.QuadPart != initial_.CreationTime.QuadPart ||
+            now.LastWriteTime.QuadPart != initial_.LastWriteTime.QuadPart)
+            package_changed(path);
+        for (const auto &link : links_) {
+            auto raw = open_package_dir(link.first, true, true, false);
+            if (reparse_data(raw->h) != link.second) package_changed(path);
+        }
+    }
+
+    bool child(const std::string &name) const
+    {
+        const auto candidate = join(path, name);
+        const auto native = wide_path(candidate);
+        if (find_child(native)) return true;
+        Native raw(open_native(candidate, true, true));
+        if (raw.h != INVALID_HANDLE_VALUE) package_changed(candidate);
+        DWORD error = GetLastError();
+        if (error != ERROR_FILE_NOT_FOUND) win_error("inspect missing scenery child", error);
+        verify();
+        if (find_child(native)) package_changed(candidate);
+        verify();
+        return false;
+    }
+};
+#else
+class PackageDir {
+    Native dir_;
+    Metadata initial_;
+public:
+    const std::string path;
+    explicit PackageDir(const std::string &p, const PackageDir *parent = nullptr)
+        : dir_(openat(parent ? parent->dir_.fd : AT_FDCWD,
+              parent ? p.c_str() + parent->path.size() + (parent->path.back() == '/' ? 0 : 1)
+                     : p.c_str(),
+              O_DIRECTORY | O_RDONLY | O_NONBLOCK | O_CLOEXEC)), path(p)
+    {
+        if (dir_.fd < 0) {
+            int error = errno;
+            struct stat s;
+            if (error == ENOENT && !lstat(p.c_str(), &s)) fail("unresolved source target");
+            posix_error("open scenery directory", error);
+        }
+        initial_ = metadata(dir_.fd, true);
+        if (faccessat(dir_.fd, ".", R_OK | X_OK, AT_EACCESS))
+            posix_error("access scenery directory");
+    }
+
+    void verify() const
+    {
+        struct stat s;
+        if (stat(path.c_str(), &s) || !(metadata(s, true) == initial_) ||
+            faccessat(dir_.fd, ".", R_OK | X_OK, AT_EACCESS))
+            package_changed(path);
+    }
+
+    bool child(const std::string &name) const
+    {
+        struct stat s;
+        if (!fstatat(dir_.fd, name.c_str(), &s, AT_SYMLINK_NOFOLLOW)) return true;
+        if (errno != ENOENT) posix_error("inspect scenery child");
+        verify();
+        return false;
+    }
+};
+#endif
+
+bool package_apt(const PackageDir &pack, Metadata &out)
+{
+    if (!pack.child("Earth nav data")) return false;
+    PackageDir earth(join(pack.path, "Earth nav data"), &pack);
+    bool present = earth.child("apt.dat");
+    if (present) inspect(join(earth.path, "apt.dat"), false, out, true);
+    earth.verify();
+    pack.verify();
+    return present;
+}
+
+} // namespace
+
+bool probe_package_apt(const std::string &pack, Metadata &out, const char *unavailable)
+{
+    std::unique_ptr<PackageDir> dir;
+    try {
+        dir.reset(new PackageDir(pack));
+    } catch (const std::runtime_error &e) {
+        fail(std::string(unavailable) + ": " + pack + ": " + e.what());
+    }
+    return package_apt(*dir, out);
+}
+
+bool probe_legacy_apt(const std::string &root, const std::string &pack, Metadata &out)
+{
+    // The historical root-prefixed path is optional, unlike the actual pack.
+#ifdef _WIN32
+    // Normalize the entire path before testing for a missing component.
+    const auto full = wide_path(join(root, pack));
+    const auto base = wide_path(root);
+    // A reachable legacy pack needs traversal, not listing, on its ancestors.
+    // Only walk components to establish where an optional path is missing.
+    if (GetFileAttributesW(full.c_str()) != INVALID_FILE_ATTRIBUTES)
+        return package_apt(PackageDir(join(root, pack)), out);
+    DWORD error = GetLastError();
+    if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+        win_error("inspect legacy scenery pack", error);
+    if (full == base) return package_apt(PackageDir(root), out);
+    auto prefix = base + (base.back() == L'\\' ? L"" : L"\\");
+    if (full.compare(0, prefix.size(), prefix) != 0)
+        fail("legacy scenery path outside simulator root");
+    const auto relative = scenery_path(utf8(full.substr(prefix.size())));
+#else
+    const auto &relative = pack;
+#endif
+    std::unique_ptr<PackageDir> dir(new PackageDir(root));
+    size_t pos = 0;
+    while (pos < relative.size()) {
+        size_t slash = relative.find('/', pos);
+        auto part = relative.substr(pos, slash - pos);
+        if (!part.empty() && part != ".") {
+            if (part != ".." && !dir->child(part)) return false;
+            std::unique_ptr<PackageDir> next(new PackageDir(join(dir->path, part), dir.get()));
+            dir->verify();
+            dir.swap(next);
+        }
+        if (slash == std::string::npos) break;
+        pos = slash + 1;
+    }
+    return package_apt(*dir, out);
 }
 
 bool probe_cifp_file(const std::string &p, Metadata &out)
