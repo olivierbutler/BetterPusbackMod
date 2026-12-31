@@ -67,7 +67,7 @@ static bool_t inited = B_FALSE;
 bool_t setup_view_callback_is_alive = B_FALSE;
 
 #define MAIN_WINDOW_W 840
-#define MAIN_WINDOW_H 580
+#define MAIN_WINDOW_H 650
 
 #define ROUNDED 8.0f
 #define TOOLTIP_BG_COLOR ImVec4(0.2f, 0.3f, 0.8f, 1.0f)
@@ -1008,7 +1008,7 @@ void SettingsWindow::buildInterface() {
     const ImGuiStyle &st = ImGui::GetStyle();
     const int reqMinH =
         chromeH +
-        static_cast<int>(std::ceil(498.0f * mCommittedZoom + st.WindowPadding.y));
+        static_cast<int>(std::ceil(568.0f * mCommittedZoom + st.WindowPadding.y));
     const float padX = st.WindowPadding.x * 2.0f;
     const float chromeMinW = ImGui::CalcChromeMinWidth(mChromeConfig, &host) + padX;
     const int reqMinW = (std::max)(
@@ -1655,11 +1655,12 @@ void SettingsWindow::buildPreferencesContent() {
       std::string(ICON_FA_BOOK_OPEN " ") + _("User Guide");
 
   // Unified lower bar: colored Save / User Guide actions on the left,
-  // universal Pushback Interface switcher + auto-zipping Magic Squares drawer on the right.
-  if (ImGui::BeginTable("##bpb_lower_bar", 2, ImGuiTableFlags_SizingStretchProp,
+  // clean breathing gap in the center, and compact right-aligned Pushback Interface cutout.
+  if (ImGui::BeginTable("##bpb_lower_bar", 3, ImGuiTableFlags_SizingStretchProp,
                         ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-    ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthStretch, 0.30f);
-    ImGui::TableSetupColumn("Interface", ImGuiTableColumnFlags_WidthStretch, 0.70f);
+    ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthStretch, 0.25f);
+    ImGui::TableSetupColumn("Spacer", ImGuiTableColumnFlags_WidthStretch, 0.19f);
+    ImGui::TableSetupColumn("Interface", ImGuiTableColumnFlags_WidthStretch, 0.56f);
     ImGui::TableNextRow();
 
     // Left column: stacked color-accented action buttons
@@ -1707,7 +1708,7 @@ void SettingsWindow::buildPreferencesContent() {
     }
 
     // Right column: Universal Pushback Interface switcher + auto-zipping Magic Squares drawer
-    ImGui::TableSetColumnIndex(1);
+    ImGui::TableSetColumnIndex(2);
     {
       const bool curLegacy = bp_interface_mode_uses_legacy_magic_squares(
           static_cast<bp_interface_mode_t>(pushback_interface_mode));
@@ -1766,7 +1767,7 @@ void SettingsWindow::buildPreferencesContent() {
           if (ImGui::BeginTable("##legacy_master_sub", 2,
                                 ImGuiTableFlags_SizingStretchProp,
                                 ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-            setupTwoColTable(0.42f);
+            setupTwoColTable(0.46f);
 
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
