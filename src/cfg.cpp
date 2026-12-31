@@ -67,7 +67,7 @@ static bool_t inited = B_FALSE;
 bool_t setup_view_callback_is_alive = B_FALSE;
 
 #define MAIN_WINDOW_W 840
-#define MAIN_WINDOW_H 584
+#define MAIN_WINDOW_H 560
 
 #define ROUNDED 8.0f
 #define TOOLTIP_BG_COLOR ImVec4(0.2f, 0.3f, 0.8f, 1.0f)
@@ -1005,7 +1005,7 @@ void SettingsWindow::buildInterface() {
     const ImGuiStyle &st = ImGui::GetStyle();
     const int reqMinH =
         chromeH +
-        static_cast<int>(std::ceil(508.0f * mCommittedZoom + st.WindowPadding.y));
+        static_cast<int>(std::ceil(488.0f * mCommittedZoom + st.WindowPadding.y));
     const float padX = st.WindowPadding.x * 2.0f;
     const float chromeMinW = ImGui::CalcChromeMinWidth(mChromeConfig, &host) + padX;
     const int reqMinW = (std::max)(
@@ -1063,7 +1063,7 @@ void SettingsWindow::buildPreferencesContent() {
   //   spacing + lower panel + gap + COPYRIGHT_TITLE + COPYRIGHT1 + COPYRIGHT2 + TOOLTIP_HINT + bottom pad
   const float lineH = ImGui::GetTextLineHeightWithSpacing();
   const float singleFrameH = ImGui::GetFrameHeight();
-  const float footerTextGap = std::round(8.0f * zoom);
+  const float footerTextGap = std::round(6.0f * zoom);
   const float boxPadY = std::round(5.0f * zoom);
   // Fixed analytical height for the unified Pushback Interface panel -- identical
   // for both Ground Operations and Magic Squares (2-row table + 1 bottom toggle)
@@ -1074,14 +1074,14 @@ void SettingsWindow::buildPreferencesContent() {
       1.0f + scaledItemSpY +
       ImGui::GetTextLineHeight() + scaledItemSpY +
       (singleFrameH + baseStyle.CellPadding.y * 2.0f) * 2.0f + scaledItemSpY +
-      singleFrameH + 6.0f);
+      singleFrameH + 4.0f);
   const bool isLegacyMode = bp_interface_mode_uses_legacy_magic_squares(
       static_cast<bp_interface_mode_t>(pushback_interface_mode));
   const float exactLowerPanelH =
       ifaceBoxH + baseStyle.CellPadding.y * 2.0f + scaledItemSpY;
   const float footerHeight =
       scaledItemSpY + exactLowerPanelH + footerTextGap + scaledItemSpY +
-      lineH * 4.0f + 10.0f;
+      lineH * 4.0f + 6.0f;
 
   auto setupTwoColTable = [&](float labelWeight = 0.38f) {
     ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthStretch, labelWeight);
@@ -1532,9 +1532,9 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::EndTable();
       }
 
-      ImGui::Dummy(ImVec2(0.0f, std::round(6.0f * zoom)));
+      ImGui::Dummy(ImVec2(0.0f, std::round(2.0f * zoom)));
       ImGui::Separator();
-      ImGui::Dummy(ImVec2(0.0f, std::round(4.0f * zoom)));
+      ImGui::Dummy(ImVec2(0.0f, std::round(2.0f * zoom)));
 
       // Compact 2-column row for Pushback speed & Eye Tracker Plugin Exclusion (no 500px stretch)
       if (ImGui::BeginTable("##misc_bottom_cols", 2,
