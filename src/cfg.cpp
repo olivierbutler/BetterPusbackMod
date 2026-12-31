@@ -417,9 +417,9 @@ private:
   int mPendingTab = -1;
   bool mLastLegacyForZippie = false;
   bool mZippieInited = false;
+  bool mZippieOpen = false;
   bool mLastVrEnabled = false;
   float mCrewVolPreviewAt = -1.0f;
-  float mMeasuredLowerPanelH = 0.0f;
   float mImGeeBadgeW = 0.0f;
   float mImGeeBadgeH = 0.0f;
   const char *radio_dev, *sound_dev, *plg_to_exclude, *plg_acf_to_exclude;
@@ -1070,20 +1070,21 @@ void SettingsWindow::buildPreferencesContent() {
   const float boxPadY = std::round(5.0f * zoom);
   const float closedIfaceBoxH =
       std::ceil(boxPadY * 2.0f + singleFrameH * 2.0f + scaledItemSpY + 2.0f);
-  const float exactClosedLowerH =
-      closedIfaceBoxH + baseStyle.CellPadding.y * 2.0f + scaledItemSpY;
-  const float exactOpenLowerH =
-      exactClosedLowerH + scaledItemSpY +
-      (singleFrameH + baseStyle.CellPadding.y * 2.0f) * 2.0f + scaledItemSpY +
-      singleFrameH;
+  const float openIfaceBoxH = std::ceil(
+      closedIfaceBoxH + scaledItemSpY +
+      (singleFrameH + baseStyle.CellPadding.y * 2.0f) * 2.0f +
+      scaledItemSpY + singleFrameH + 2.0f);
   const bool isLegacyMode = bp_interface_mode_uses_legacy_magic_squares(
       static_cast<bp_interface_mode_t>(pushback_interface_mode));
-  const float estLowerPanelH =
-      !isLegacyMode
-          ? exactClosedLowerH
-          : ((mMeasuredLowerPanelH > 10.0f) ? mMeasuredLowerPanelH : exactOpenLowerH);
+  if (!mZippieInited || isLegacyMode != mLastLegacyForZippie) {
+    mZippieOpen = isLegacyMode;
+  }
+  const float activeIfaceBoxH =
+      (isLegacyMode && mZippieOpen) ? openIfaceBoxH : closedIfaceBoxH;
+  const float exactLowerPanelH =
+      activeIfaceBoxH + baseStyle.CellPadding.y * 2.0f + scaledItemSpY;
   const float footerHeight =
-      scaledItemSpY + estLowerPanelH + footerTextGap + scaledItemSpY +
+      scaledItemSpY + exactLowerPanelH + footerTextGap + scaledItemSpY +
       lineH * 4.0f + 10.0f;
 
   auto setupTwoColTable = [&](float labelWeight = 0.38f) {
@@ -1733,7 +1734,6 @@ void SettingsWindow::buildPreferencesContent() {
     ImGui::EndTabBar();
   }
   ImGui::Spacing();
-  const float lowerStartY = ImGui::GetCursorPosY();
   const bool save_blocked = !preferences_save_allowed(save_disabled);
   const std::string saveText =
       std::string(ICON_FA_SAVE " ") + _("Save preferences");
@@ -1796,19 +1796,14 @@ void SettingsWindow::buildPreferencesContent() {
     // Right column: Universal Pushback Interface switcher + auto-zipping Magic Squares drawer
     ImGui::TableSetColumnIndex(2);
     {
-      const bool curLegacy = bp_interface_mode_uses_legacy_magic_squares(
-          static_cast<bp_interface_mode_t>(pushback_interface_mode));
+      const bool curLegacy = isLegacyMode;
       ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
                           ImVec2(std::round(8.0f * zoom), boxPadY));
-      // Use exact analytical height when collapsed (default Ground Operations mode)
-      // so Frame 1 renders at final height with zero AutoResizeY 2-frame bounce.
-      const ImGuiChildFlags boxFlags =
-          curLegacy ? (ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)
-                    : ImGuiChildFlags_Borders;
-      const ImVec2 boxSize =
-          curLegacy ? ImVec2(-FLT_MIN, 0.0f) : ImVec2(-FLT_MIN, closedIfaceBoxH);
-      if (ImGui::BeginChild("##bpb_iface_master", boxSize, boxFlags,
+      // Use exact analytical height in BOTH closed and open states (zero AutoResizeY lag)
+      // so toggling Ground Operations <-> Magic Squares transitions cleanly in a single frame.
+      if (ImGui::BeginChild("##bpb_iface_master", ImVec2(-FLT_MIN, activeIfaceBoxH),
+                            ImGuiChildFlags_Borders,
                             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         ImGui::SetWindowFontScale(zoom);
         ImGui::AlignTextToFramePadding();
@@ -1844,6 +1839,9 @@ void SettingsWindow::buildPreferencesContent() {
         const bool zippieOpen = ImGui::CollapsingHeader(
             curLegacy ? _("Magic Squares (legacy) options##ms_zippie")
                       : _("Magic Squares (legacy) options (inactive)##ms_zippie"));
+        if (curLegacy) {
+          mZippieOpen = zippieOpen;
+        }
         ImGui::AttachItemCursor(curLegacy ? ImGuiMouseCursor_Hand : ImGuiMouseCursor_Arrow);
         if (!curLegacy && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
           ImGui::TimedTooltip::Markdown::Text(
@@ -1909,11 +1907,6 @@ void SettingsWindow::buildPreferencesContent() {
     }
 
     ImGui::EndTable();
-  }
-  if (isLegacyMode) {
-    mMeasuredLowerPanelH = ImGui::GetCursorPosY() - lowerStartY;
-  } else {
-    mMeasuredLowerPanelH = 0.0f;
   }
 
   ImGui::Dummy(ImVec2(0.0f, footerTextGap));
