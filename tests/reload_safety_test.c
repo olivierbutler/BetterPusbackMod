@@ -34,6 +34,7 @@ static double saved_factor;
 static void conf_set_d(int, const char *, double value)
 { saved_factor = value; writes++; }
 static bool bp_conf_save() { saves++; return true; }
+static void bp_ui_prefs_save_if_dirty() {}
 static void bp_nosewheel_status_invalidate(int) { invalidations++; }
 static void bp_priv_disable() { disables++; }
 static bool bp_priv_enable() { enables++; return true; }

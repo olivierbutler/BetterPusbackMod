@@ -1152,6 +1152,8 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::BeginChild("FixedHeightArea1", ImVec2(0, tabChildHeight), true);
       ImGui::SetWindowFontScale(zoom);
 
+      ImGui::PushStyleVar(ImGuiStyleVar_CellPadding,
+                          ImVec2(std::round(12.0f * zoom), baseStyle.CellPadding.y));
       if (ImGui::BeginTable("##bpb_tab1_cols", 2,
                             ImGuiTableFlags_SizingStretchSame |
                                 ImGuiTableFlags_BordersInnerV |
@@ -1165,10 +1167,11 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::TextUnformatted(_("Language & Ground Crew"));
         ImGui::PopFontRole();
         ImGui::Separator();
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, baseStyle.CellPadding);
         if (ImGui::BeginTable("##tab1_lang_tbl", 2,
                               ImGuiTableFlags_SizingStretchProp,
                               ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-          setupTwoColTable(0.44f);
+          setupTwoColTable(0.37f);
 
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
@@ -1224,6 +1227,7 @@ void SettingsWindow::buildPreferencesContent() {
 
           ImGui::EndTable();
         }
+        ImGui::PopStyleVar();
 
         // Right Column: Audio Devices & Display
         ImGui::TableSetColumnIndex(1);
@@ -1231,10 +1235,11 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::TextUnformatted(_("Audio Devices & Display"));
         ImGui::PopFontRole();
         ImGui::Separator();
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, baseStyle.CellPadding);
         if (ImGui::BeginTable("##tab1_dev_tbl", 2,
                               ImGuiTableFlags_SizingStretchProp,
                               ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-          setupTwoColTable(0.44f);
+          setupTwoColTable(0.42f);
 
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
@@ -1282,9 +1287,11 @@ void SettingsWindow::buildPreferencesContent() {
 
           ImGui::EndTable();
         }
+        ImGui::PopStyleVar();
 
         ImGui::EndTable();
       }
+      ImGui::PopStyleVar();
 
       drawTabNavButtons(0);
       ImGui::EndChild();
@@ -1328,6 +1335,8 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::Separator();
       ImGui::Dummy(ImVec2(0.0f, std::round(2.0f * zoom)));
 
+      ImGui::PushStyleVar(ImGuiStyleVar_CellPadding,
+                          ImVec2(std::round(12.0f * zoom), baseStyle.CellPadding.y));
       if (ImGui::BeginTable("##bpb_tab2_cols", 2,
                             ImGuiTableFlags_SizingStretchSame |
                                 ImGuiTableFlags_BordersInnerV |
@@ -1365,10 +1374,11 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::TextUnformatted(_("Checks & Exclusions"));
         ImGui::PopFontRole();
         ImGui::Separator();
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, baseStyle.CellPadding);
         if (ImGui::BeginTable("##aircraft_settings", 2,
                               ImGuiTableFlags_SizingStretchProp,
                               ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-          setupTwoColTable(0.46f);
+          setupTwoColTable(0.36f);
 
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
@@ -1399,9 +1409,11 @@ void SettingsWindow::buildPreferencesContent() {
 
           ImGui::EndTable();
         }
+        ImGui::PopStyleVar();
 
         ImGui::EndTable();
       }
+      ImGui::PopStyleVar();
 
       ImGui::Dummy(ImVec2(0.0f, std::round(6.0f * zoom)));
       ImGui::PushFontRole(ImGui::ImFontRole::Small);
@@ -1590,18 +1602,24 @@ void SettingsWindow::buildPreferencesContent() {
   const std::string guideText =
       std::string(ICON_FA_BOOK_OPEN " ") + _("User Guide");
 
-  // Unified lower bar: colored Save / User Guide actions on the left,
-  // clean breathing gap in the center, and compact right-aligned Pushback Interface cutout.
-  if (ImGui::BeginTable("##bpb_lower_bar", 3, ImGuiTableFlags_SizingStretchProp,
+  // Unified lower bar: Save / User Guide centered horizontally & vertically in the left 40%,
+  // paired with the unified fixed-height Pushback Interface panel on the right 60%.
+  if (ImGui::BeginTable("##bpb_lower_bar", 4, ImGuiTableFlags_SizingStretchProp,
                         ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-    ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthStretch, 0.25f);
-    ImGui::TableSetupColumn("Spacer", ImGuiTableColumnFlags_WidthStretch, 0.17f);
-    ImGui::TableSetupColumn("Interface", ImGuiTableColumnFlags_WidthStretch, 0.58f);
+    ImGui::TableSetupColumn("LeftPad", ImGuiTableColumnFlags_WidthStretch, 0.07f);
+    ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthStretch, 0.26f);
+    ImGui::TableSetupColumn("RightPad", ImGuiTableColumnFlags_WidthStretch, 0.07f);
+    ImGui::TableSetupColumn("Interface", ImGuiTableColumnFlags_WidthStretch, 0.60f);
     ImGui::TableNextRow();
 
-    // Left column: stacked color-accented action buttons
-    ImGui::TableSetColumnIndex(0);
+    // Centered left action column: stacked color-accented action buttons
+    ImGui::TableSetColumnIndex(1);
     {
+      const float btnsH = singleFrameH * 2.0f + scaledItemSpY;
+      const float btnTopPad = std::floor((std::max)(0.0f, (ifaceBoxH - btnsH) * 0.5f));
+      if (btnTopPad > 0.0f) {
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + btnTopPad);
+      }
       const ImVec4 kSaveBtn(0.180f, 0.490f, 0.196f, 1.0f);
       const ImVec4 kSaveHov(0.224f, 0.580f, 0.243f, 1.0f);
       const ImVec4 kSaveAct(0.141f, 0.388f, 0.153f, 1.0f);
@@ -1644,7 +1662,7 @@ void SettingsWindow::buildPreferencesContent() {
     }
 
     // Right column: Unified fixed-height Pushback Interface panel (identical layout & height in both modes)
-    ImGui::TableSetColumnIndex(2);
+    ImGui::TableSetColumnIndex(3);
     {
       const bool curLegacy = isLegacyMode;
       ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
@@ -1741,7 +1759,7 @@ void SettingsWindow::buildPreferencesContent() {
           if (ImGui::BeginTable("##legacy_master_sub", 2,
                                 ImGuiTableFlags_SizingStretchProp,
                                 ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-            setupTwoColTable(0.48f);
+            setupTwoColTable(0.56f);
 
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
