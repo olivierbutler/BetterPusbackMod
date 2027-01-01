@@ -933,11 +933,11 @@ bool_t SettingsWindow::ToggleWithTooltip(const char *label_id, bool_t *val,
 }
 
 void SettingsWindow::drawInterfaceModeToggle(const char *id) {
-  // Left = Magic Squares (legacy), Right = Ground Operations (preserving exact mode semantics)
+  // Left = Magic Squares, Right = Ground Operations (preserving exact mode semantics)
   bool isGroundOps = !bp_interface_mode_uses_legacy_magic_squares(
       static_cast<bp_interface_mode_t>(pushback_interface_mode));
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
-  if (ImGui::ToggleButtons(id, &isGroundOps, _("Magic Squares (legacy)"),
+  if (ImGui::ToggleButtons(id, &isGroundOps, _("Magic Squares"),
                            _("Ground Operations"))) {
     bp_interface_mode_t requested = isGroundOps
                                         ? BP_INTERFACE_MODE_GROUND_OPS
@@ -1057,9 +1057,19 @@ void SettingsWindow::buildPreferencesContent() {
     ImGui::TableSetupColumn("Control", ImGuiTableColumnFlags_WidthStretch, 1.0f - labelWeight);
   };
 
-  static const char *const kTabNames[3] = {
-      "Interface & Audio", "Settings related to the current aircraft",
-      "Miscellaneous"
+  char curAcf[512] = "";
+  char curAcfPath[512] = "";
+  XPLMGetNthAircraftModel(0, curAcf, curAcfPath);
+  const std::string acfTabDisplay =
+      per_aircraft_is_global
+          ? std::string(_("All aircraft (global)"))
+          : ((curAcf[0] != '\0') ? std::string(curAcf)
+                                 : std::string(_("Current aircraft")));
+  const std::string acfTabLabel =
+      std::string(ICON_FA_PLANE " ") + acfTabDisplay + "###bpb_tab_acf";
+
+  const char *const kTabNames[3] = {
+      _("Interface & Audio"), acfTabDisplay.c_str(), _("Miscellaneous")
   };
   auto drawTabNavButtons = [&](int curTab) {
     ImGui::PushFontRole(ImGui::ImFontRole::Small);
@@ -1081,7 +1091,7 @@ void SettingsWindow::buildPreferencesContent() {
     }
     if (hasPrev) {
       ImGui::TimedTooltip::Markdown::Text("Previous tab: **%s**",
-                                          _(kTabNames[curTab - 1]));
+                                          kTabNames[curTab - 1]);
     }
     ImGui::EndDisabled();
 
@@ -1097,7 +1107,7 @@ void SettingsWindow::buildPreferencesContent() {
     }
     if (hasNext) {
       ImGui::TimedTooltip::Markdown::Text("Next tab: **%s**",
-                                          _(kTabNames[curTab + 1]));
+                                          kTabNames[curTab + 1]);
     }
     ImGui::EndDisabled();
     ImGui::PopFontRole();
@@ -1152,12 +1162,13 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::BeginChild("FixedHeightArea1", ImVec2(0, tabChildHeight), true);
       ImGui::SetWindowFontScale(zoom);
 
+      // Generous 16px horizontal cell padding (+12px per side over default 4px)
+      // pushes Column B left and Column C right cleanly away from the center divider.
       ImGui::PushStyleVar(ImGuiStyleVar_CellPadding,
-                          ImVec2(std::round(12.0f * zoom), baseStyle.CellPadding.y));
+                          ImVec2(std::round(16.0f * zoom), baseStyle.CellPadding.y));
       if (ImGui::BeginTable("##bpb_tab1_cols", 2,
                             ImGuiTableFlags_SizingStretchSame |
-                                ImGuiTableFlags_BordersInnerV |
-                                ImGuiTableFlags_PadOuterX,
+                                ImGuiTableFlags_BordersInnerV,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
         ImGui::TableNextRow();
 
@@ -1171,7 +1182,7 @@ void SettingsWindow::buildPreferencesContent() {
         if (ImGui::BeginTable("##tab1_lang_tbl", 2,
                               ImGuiTableFlags_SizingStretchProp,
                               ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-          setupTwoColTable(0.37f);
+          setupTwoColTable(0.35f);
 
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
@@ -1239,7 +1250,7 @@ void SettingsWindow::buildPreferencesContent() {
         if (ImGui::BeginTable("##tab1_dev_tbl", 2,
                               ImGuiTableFlags_SizingStretchProp,
                               ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-          setupTwoColTable(0.42f);
+          setupTwoColTable(0.38f);
 
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
@@ -1299,9 +1310,9 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::EndTabItem();
     }
 
-    // Tab 2: Settings related to the current aircraft (clear loaded-aircraft badge + 2-column layout)
+    // Tab 2: Current aircraft settings (shows loaded .acf filename directly in the tab header)
     bool tab2 = ImGui::BeginTabItem(
-        _("Settings related to the current aircraft"), nullptr,
+        acfTabLabel.c_str(), nullptr,
         (requestedTab == 1) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None);
     ImGui::AttachItemCursor(ImGuiMouseCursor_Hand);
     Tooltip(_("Per-aircraft pushback behavior: auto-disconnect, parking brake check, doors/GPU/ASU check, and plugin exclusions."));
@@ -1315,9 +1326,6 @@ void SettingsWindow::buildPreferencesContent() {
 
       // Show the active aircraft scope clearly at the top of Tab 2.
       {
-        char curAcf[512] = "";
-        char curAcfPath[512] = "";
-        XPLMGetNthAircraftModel(0, curAcf, curAcfPath);
         ImGui::PushFontRole(ImGui::ImFontRole::Bold);
         ImGui::TextUnformatted(_("Applies to:"));
         ImGui::PopFontRole();
@@ -1336,11 +1344,10 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::Dummy(ImVec2(0.0f, std::round(2.0f * zoom)));
 
       ImGui::PushStyleVar(ImGuiStyleVar_CellPadding,
-                          ImVec2(std::round(12.0f * zoom), baseStyle.CellPadding.y));
+                          ImVec2(std::round(16.0f * zoom), baseStyle.CellPadding.y));
       if (ImGui::BeginTable("##bpb_tab2_cols", 2,
                             ImGuiTableFlags_SizingStretchSame |
-                                ImGuiTableFlags_BordersInnerV |
-                                ImGuiTableFlags_PadOuterX,
+                                ImGuiTableFlags_BordersInnerV,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
         ImGui::TableNextRow();
 
@@ -1378,7 +1385,7 @@ void SettingsWindow::buildPreferencesContent() {
         if (ImGui::BeginTable("##aircraft_settings", 2,
                               ImGuiTableFlags_SizingStretchProp,
                               ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-          setupTwoColTable(0.36f);
+          setupTwoColTable(0.38f);
 
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
@@ -1518,17 +1525,19 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::Dummy(ImVec2(0.0f, std::round(2.0f * zoom)));
 
       // Compact 2-column row for Pushback speed & Eye Tracker Plugin Exclusion (no 500px stretch)
+      ImGui::PushStyleVar(ImGuiStyleVar_CellPadding,
+                          ImVec2(std::round(16.0f * zoom), baseStyle.CellPadding.y));
       if (ImGui::BeginTable("##misc_bottom_cols", 2,
                             ImGuiTableFlags_SizingStretchSame |
-                                ImGuiTableFlags_BordersInnerV |
-                                ImGuiTableFlags_PadOuterX,
+                                ImGuiTableFlags_BordersInnerV,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, baseStyle.CellPadding);
         if (ImGui::BeginTable("##misc_speed_tbl", 2,
                               ImGuiTableFlags_SizingStretchProp,
                               ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-          setupTwoColTable(0.42f);
+          setupTwoColTable(0.36f);
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
           ImGui::AlignTextToFramePadding();
@@ -1559,12 +1568,14 @@ void SettingsWindow::buildPreferencesContent() {
           }
           ImGui::EndTable();
         }
+        ImGui::PopStyleVar();
 
         ImGui::TableSetColumnIndex(1);
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, baseStyle.CellPadding);
         if (ImGui::BeginTable("##misc_eyetrack_tbl", 2,
                               ImGuiTableFlags_SizingStretchProp,
                               ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-          setupTwoColTable(0.46f);
+          setupTwoColTable(0.40f);
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
           ImGui::AlignTextToFramePadding();
@@ -1582,9 +1593,11 @@ void SettingsWindow::buildPreferencesContent() {
           }
           ImGui::EndTable();
         }
+        ImGui::PopStyleVar();
 
         ImGui::EndTable();
       }
+      ImGui::PopStyleVar();
 
       drawTabNavButtons(2);
       ImGui::EndChild();
@@ -1648,6 +1661,9 @@ void SettingsWindow::buildPreferencesContent() {
       if (save_button)
         SaveConfig();
 
+      // Add +6 boxels of breathing room between Save preferences and User Guide
+      ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round(6.0f * zoom));
+
       ImGui::PushStyleColor(ImGuiCol_Button, kGuideBtn);
       ImGui::PushStyleColor(ImGuiCol_ButtonHovered, kGuideHov);
       ImGui::PushStyleColor(ImGuiCol_ButtonActive, kGuideAct);
@@ -1677,8 +1693,8 @@ void SettingsWindow::buildPreferencesContent() {
         LabelWithTooltip(_("Pushback Interface"), _(pushback_interface_tooltip));
         ImGui::PopFontRole();
 
-        // Right-align the segmented [Magic Squares (legacy) | Ground Operations] toggle
-        const char *lblLeft = _("Magic Squares (legacy)");
+        // Right-align the segmented [Magic Squares | Ground Operations] toggle
+        const char *lblLeft = _("Magic Squares");
         const char *lblRight = _("Ground Operations");
         const float segPad = ImGui::GetStyle().FramePadding.x * 2.0f + 8.0f * zoom;
         const float toggleEstW =
@@ -1706,7 +1722,7 @@ void SettingsWindow::buildPreferencesContent() {
           if (ImGui::BeginTable("##gops_master_sub", 2,
                                 ImGuiTableFlags_SizingStretchProp,
                                 ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-            setupTwoColTable(0.48f);
+            setupTwoColTable(0.42f);
 
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
