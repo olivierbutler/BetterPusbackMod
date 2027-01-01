@@ -1785,9 +1785,13 @@ cache_spawn(void)
 {
     cache_retry_after = 0;
     cache_attempts++;
+    cache_report(_("Checking airport cache"));
     cache_service = bp_airport_cache_start(bp_xpdir, plugin_binary, cache_force);
     if (cache_service != NULL) {
-        cache_report(_("Checking airport cache"));
+        // The first flight loop can arrive much later than synchronous loading.
+        const char *prepared = bp_airport_cache_prepared_message(cache_service);
+        if (prepared != NULL)
+            logMsg(BP_INFO_LOG "Airport cache: %s", prepared);
         return (B_TRUE);
     }
     cache_report(_("Airport cache startup failed; reload to retry"));
@@ -1845,7 +1849,7 @@ airport_cache_poll(float u1, float u2, int u3, void *u4)
     bp_airport_cache_state_t state =
         bp_airport_cache_poll(cache_service, &result);
     const char *message = bp_airport_cache_message(cache_service);
-    if (message != NULL && message[0] != '\0')
+    if (state != BP_CACHE_READY && message != NULL && message[0] != '\0')
         cache_report(message);
     if (state == BP_CACHE_PENDING)
         return (-1);

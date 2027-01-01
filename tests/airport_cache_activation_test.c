@@ -20,7 +20,21 @@ typedef float (*flight_loop_t)(float, float, int, void *);
 #define ASSERT3U(a, op, b) assert((a) op (b))
 #define UNUSED(x) ((void)(x))
 #define _(s) (s)
-#define logMsg(...) ((void)0)
+#define BP_INFO_LOG ""
+#define BP_ERROR_LOG ""
+#define BP_WARN_LOG ""
+static const char *summary;
+static int summary_logs, ready_logs;
+static void logMsg(const char *fmt, ...)
+{
+    char line[1024];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(line, sizeof(line), fmt, args);
+    va_end(args);
+    if (summary && strstr(line, summary)) ++summary_logs;
+    if (!strcmp(line, "Airport cache: Airport cache ready")) ++ready_logs;
+}
 #define STATUS_CHECK_INTVAL 1
 enum { COUPLED_STATE_OFF, COUPLED_STATE_SLAVE, COUPLED_STATE_MASTER };
 enum { BP_NW_AIRCRAFT_RESET = 4, BP_NW_PROVIDER_DISABLED,
@@ -214,7 +228,8 @@ static uint64_t nanoclock(void) { return now; }
 bp_airport_cache_service_t *bp_airport_cache_start(const char *root, const char *binary, int force)
 {
     assert(root && binary && !service.live && !inited && !cache_ready_value);
-    UNUSED(force); service = (struct bp_airport_cache_service){ BP_CACHE_PENDING, 1, 0 };
+    UNUSED(force); service = (struct bp_airport_cache_service){
+        summary ? BP_CACHE_READY : BP_CACHE_PENDING, 1, 0 };
     ++service_starts; return &service;
 }
 bp_airport_cache_state_t bp_airport_cache_poll(bp_airport_cache_service_t *s, bp_airport_catalog_t **result)
@@ -225,7 +240,9 @@ bp_airport_cache_state_t bp_airport_cache_poll(bp_airport_cache_service_t *s, bp
     return s->state;
 }
 const char *bp_airport_cache_message(const bp_airport_cache_service_t *s)
-{ assert(s == &service && s->live); return "fixture progress"; }
+{ assert(s == &service && s->live); return summary ? summary : "fixture progress"; }
+const char *bp_airport_cache_prepared_message(const bp_airport_cache_service_t *s)
+{ return s->state == BP_CACHE_READY ? bp_airport_cache_message(s) : NULL; }
 void bp_airport_cache_cancel(bp_airport_cache_service_t *s)
 { assert(s == &service && s->live && !s->cancelled); s->cancelled = 1; ++service_cancels; }
 int bp_airport_cache_retired(bp_airport_cache_service_t *s)
@@ -299,7 +316,16 @@ int main(int argc, char **argv)
     assert(argc == 3); const char *test = argv[1]; bp_xpdir = argv[2];
     assert(strlcpy(xpdir, bp_xpdir, sizeof(xpdir)) < sizeof(xpdir));
     printf("Activation case: %s\n", test); fflush(stdout);
-    if (!strcmp(test, "config-failure-retry")) {
+    if (!strcmp(test, "early-hit") || !strcmp(test, "early-built")) {
+        summary = !strcmp(test, "early-hit") ? "Airport cache HIT: total 658 ms" :
+            "Airport cache built: total 715 ms";
+        enable_shell();
+        assert(summary_logs == 1 && !ready_logs);
+        assert(!strcmp(cache_status, "Checking airport cache"));
+        now += 506000000000ULL;
+        assert(poll_cache() == 0); assert_ready();
+        assert(summary_logs == 1 && ready_logs == 1);
+    } else if (!strcmp(test, "config-failure-retry")) {
         cfg_ok = 0; assert(!XPluginEnable()); assert_disabled();
         cfg_ok = 1; enable_shell(); ready();
     } else if (!strcmp(test, "shell-menu-failure")) {
