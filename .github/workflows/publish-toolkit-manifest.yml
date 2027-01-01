@@ -1,0 +1,108 @@
+name: Publish Toolkit Manifest
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/publish-toolkit-manifest.yml"
+      - "tools/generate_toolkit_manifest.py"
+      - "tests/test_generate_toolkit_manifest.py"
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing BetterPushback release tag, e.g. v1.18
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    outputs:
+      revision: ${{ steps.checkout.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        id: checkout
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+      - name: Test manifest generator
+        run: python3 -m unittest discover -s tests -p test_generate_toolkit_manifest.py -v
+
+  publish:
+    needs: test
+    if: >-
+      github.repository == 'olivierbutler/BetterPusbackMod' &&
+      (github.event_name == 'release' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    concurrency: toolkit-manifest-${{ github.event.release.tag_name || inputs.release_tag }}
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ needs.test.outputs.revision }}
+      - name: Verify the published ZIP and generate its manifest
+        id: manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "Unsupported release tag" >&2
+            exit 1
+          fi
+          version="${TAG#v}"
+          archive="BetterPushback_V$version.zip"
+          manifest="BetterPushback-$version-manifest.json"
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")"
+          asset="$(jq -ce --arg tag "$TAG" --arg name "$archive" '
+            select(.tag_name == $tag and .draft == false) |
+            [.assets[] | select(.name == $name and .state == "uploaded")] |
+            select(length == 1) | .[0] | {id, size, digest}
+          ' <<<"$release")"
+          channel="$(jq -r 'if .prerelease then "beta" else "stable" end' <<<"$release")"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --dir "$RUNNER_TEMP"
+          python3 tools/generate_toolkit_manifest.py \
+            --archive "$RUNNER_TEMP/$archive" --release-tag "$TAG" \
+            --channel "$channel" --output "$RUNNER_TEMP/$manifest"
+          jq -e --argjson asset "$asset" '
+            .archive.size == $asset.size and ("sha256:" + .archive.sha256) == $asset.digest
+          ' "$RUNNER_TEMP/$manifest" >/dev/null
+          echo "file=$manifest" >> "$GITHUB_OUTPUT"
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+
+      - name: Attach the manifest without replacing existing assets
+        shell: bash
+        env:
+          MANIFEST: ${{ steps.manifest.outputs.file }}
+          ASSET: ${{ steps.manifest.outputs.asset }}
+          CHANNEL: ${{ steps.manifest.outputs.channel }}
+        run: |
+          set -euo pipefail
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")"
+          jq -e --argjson asset "$ASSET" --arg channel "$CHANNEL" --arg archive "BetterPushback_V${TAG#v}.zip" '
+            .draft == false and .prerelease == ($channel == "beta") and
+            any(.assets[]; .state == "uploaded" and .name == $archive and {id, size, digest} == $asset)
+          ' <<<"$release" >/dev/null
+          # MTK requires exactly one case-insensitive BetterPushback-*-manifest.json match.
+          matches="$(jq -c '[.assets[] | select(.name | ascii_downcase |
+            startswith("betterpushback-") and endswith("-manifest.json")
+            and length >= ("betterpushback--manifest.json" | length))]' <<<"$release")"
+          if [[ "$matches" != "[]" ]]; then
+            digest="sha256:$(sha256sum "$RUNNER_TEMP/$MANIFEST" | cut -d " " -f1)"
+            jq -e --arg name "$MANIFEST" --arg digest "$digest" '
+              length == 1 and .[0].name == $name and .[0].digest == $digest and .[0].state == "uploaded"
+            ' <<<"$matches" >/dev/null
+            echo "Identical manifest already attached."
+          else
+            gh release upload "$TAG" "$RUNNER_TEMP/$MANIFEST" --repo "$GITHUB_REPOSITORY"
+          fi
