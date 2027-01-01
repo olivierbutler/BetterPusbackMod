@@ -225,7 +225,9 @@ elseif(WIN32)
 	    "-lcrypt32"
 		"-lpthread")
 else()
-	set(EXTRA_PLATFORM_LIBS "")
+	# This shared library disables default system libraries.  Link libc
+	# explicitly so Linux glibc APIs bind to the stable implementation.
+	set(EXTRA_PLATFORM_LIBS "-lc")
 endif()
 
 target_link_libraries(bp
