@@ -32,6 +32,15 @@ assert "const bool save_blocked = !preferences_save_allowed(save_disabled);" in 
 assert cfg.count("if (save_blocked)") == 2
 assert "SaveConfig();" in cfg
 settings = function(cfg, "SettingsWindow::buildInterface")
+for widget in ("language_list", "crew_lang_list", "monitor_list", "doors_check_list",
+               "plg_acf_list", "plg_list", "radio_device_list", "sound_device_list"):
+    assert re.search(r"if \(comboList\(&" + widget + r"\)\) \{\s*"
+                     r"preferences_reload_required = B_TRUE;", settings), widget
+for key in ("ignore_park_brake", "disco_when_done", "display_marshaller",
+            "always_connect_tug_first", "tug_starts_next_plane"):
+    assert re.search(r'preferences_reload_required = B_TRUE;\s*[^;]*"' + key + '"',
+                     settings), key
+assert "preferences_reload_required = B_FALSE;" in function(cfg, "bp_conf_init")
 aircraft_tab = settings.index('ImGui::BeginTabItem(_("Settings related to the current aircraft"))')
 misc_tab = settings.index('ImGui::BeginTabItem(_("Miscellaneous"))')
 assert settings.count('"##tug_model"') == 1
@@ -50,6 +59,7 @@ with tempfile.TemporaryDirectory(prefix="bpb-reload-safety-") as temp:
         function(cfg, "SettingsWindow::RefreshTugModel"),
         function(cfg, "bp_selected_tug_model"),
         function(cfg, "installed_tug_models"),
+        function(cfg, "bp_conf_save"),
         function(cfg, "SettingsWindow::SaveConfig"),
     ]))
     binary = temp / "reload-safety"
@@ -64,4 +74,7 @@ with tempfile.TemporaryDirectory(prefix="bpb-reload-safety-") as temp:
         if model != "NoInfo.tug":
             (catalog / model / "info.cfg").touch()
     (catalog / "File.tug").touch()
-    subprocess.run([str(binary), str(temp)], check=True)
+    (temp / "Output/preferences").mkdir(parents=True)
+    # A directory at the config file path makes fopen fail even as root.
+    (temp / "blocked/Output/preferences/BetterPushback.cfg").mkdir(parents=True)
+    subprocess.run([str(binary), str(temp)], cwd=temp, check=True)
