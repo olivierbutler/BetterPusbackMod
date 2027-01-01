@@ -9,12 +9,13 @@
 #include <stdbool.h>
 #include "towbar_kinematics.h"
 
+#define BF_MAX_HEADING 0.8
 enum { BF_MODES = 16, BF_VARS = BF_MODES + 1, BF_STEPS = 80,
     BF_POINTS = 2 * BF_STEPS, BF_ROWS = 6 * (BF_STEPS + 1) + 5 };
 
 typedef struct {
     double wheelbase, span, hitch, tractor, nose_max, steer_max, joint_max;
-    double radius, sense, rated, factor;
+    double radius, sense, rated, factor, tail;
 } bf_geometry_t;
 
 typedef struct {
@@ -25,6 +26,11 @@ typedef struct {
     bool tried, active, neutral, braking, finished, observed;
     double start, speed, projection, elapsed;
     double goal_x, goal_y, goal_hdg, factor;
+    /* A nonzero tail identifies a joint profile. Keep the route geometry
+     * by value: the route list owns the actual segments. */
+    double tail, radius, start_x, start_y, start_hdg;
+    double joint_x, joint_y, arc_hdg, line_hdg, line_x, line_y;
+    bool turn_right;
     bf_sample_t path[BF_POINTS + 1];
 } bp_bar_finish_t;
 
@@ -80,7 +86,12 @@ bf_integrate(const bf_geometry_t *g, bf_sample_t p, const double *c,
         double omega = bf_joint_rate(g, a, p.b, rate) + rate;
         double rear = -cos(p.b) / cos(a) + g->span * rate * sin(p.b);
         double steer = atan(g->tractor * omega / rear);
-        double radial = hypot(d - p.x, p.y + g->sense * g->radius) - g->radius;
+        /* In the goal frame the tangent runs from the joint to the stop.
+         * Past the joint, measure lateral error from the straight line. */
+        double along = d - p.x;
+        if (g->tail > 0)
+            along = fmax(0, along - g->tail);
+        double radial = hypot(along, p.y + g->sense * g->radius) - g->radius;
         if (!isfinite(steer) || !isfinite(radial) || !(rear < 0))
             return false;
         if (path) {
@@ -131,10 +142,11 @@ bf_plan(bp_bar_finish_t *s, const bf_geometry_t *g, bf_sample_t p)
 {
     double c[BF_VARS] = {0}, r[BF_ROWS], jac[BF_VARS][BF_ROWS];
     if (!(g->wheelbase > 0 && g->span > 0 && g->hitch > 0 && g->tractor > 0 &&
-        g->rated > 0 && isfinite(g->rated) && g->radius > p.x && p.x > 0 &&
-        fabs(g->sense) == 1 && fabs(p.h) < .8 && p.h * g->sense > 0))
+        g->rated > 0 && isfinite(g->rated) && g->radius > p.x &&
+        g->tail >= 0 && p.x > g->tail &&
+        fabs(g->sense) == 1 && fabs(p.h) < BF_MAX_HEADING && p.h * g->sense > 0))
         return false;
-    c[BF_MODES] = g->radius * asin(p.x / g->radius);
+    c[BF_MODES] = g->tail + g->radius * asin((p.x - g->tail) / g->radius);
     if (!bf_integrate(g, p, c, r, NULL))
         return false;
     for (int iter = 0; iter < 10; iter++) {

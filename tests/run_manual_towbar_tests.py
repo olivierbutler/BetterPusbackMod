@@ -10,6 +10,8 @@ import run_pushback_speed_tests as fixture
 from trace_source import without_trace
 from manual_towbar_source import without_manual_towbar
 from plan_retention_source import without_plan_retention
+from plugin_exclusion_source import without_plugin_exclusion
+from wing_walker_source import without_wing_walker
 from standstill_source import without_standstill
 from towbar_finish_source import without_towbar_finish
 
@@ -26,11 +28,15 @@ for path in ("src/bp.c", "src/towbar_kinematics.h"):
     before_hold = subprocess.check_output(
         ["git", "show", f"521f3831667febef37a3adff3d4454526e00e2ae:{path}"],
         cwd=repo, text=True)
-    assert without_trace(without_standstill(path, without_towbar_finish((repo / path).read_text()))) == \
+    # Both historical comparisons predate #107 and #108. Remove only their
+    # checked edits, not the manual controller or the brake handling.
+    current = without_plugin_exclusion(path, (repo / path).read_text())
+    projected = without_wing_walker(path, current)
+    assert without_trace(without_standstill(path, without_towbar_finish(projected))) == \
         without_trace(before_hold), path
     original = subprocess.check_output(["git", "show", f"{baseline}:{path}"], cwd=repo, text=True)
     # #90 (plan retention) was applied after #91, so it is undone first.
-    current = without_plan_retention(path, (repo / path).read_text())
+    current = without_plan_retention(path, current)
     assert without_manual_towbar(path, current) == original, path
 for name in ("pbrake_is_set", "brakes_set", "motion_factor",
              "towbar_limit_speed", "pb_step_stopping", "motion_prepare_frame"):
