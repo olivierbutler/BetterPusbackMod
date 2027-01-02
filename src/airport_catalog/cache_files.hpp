@@ -18,7 +18,6 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <aclapi.h>
 #else
 #include <cerrno>
 #include <dirent.h>
@@ -101,44 +100,7 @@ public:
     }
 };
 
-inline void check_owner_result(const std::string &path, DWORD result, bool has_owner, bool same)
-{
-    if (result != ERROR_SUCCESS) cache_os_error("read cache owner: " + path, result);
-    if (!has_owner) fail("missing cache owner SID: " + path);
-    if (!same) fail("cache owner is not current user: " + path);
-}
-
-inline void check_owner(HANDLE h, const std::string &path)
-{
-    HANDLE raw;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw)) {
-        DWORD e = GetLastError();
-        cache_os_error("open owner token: " + path, e);
-    }
-    CacheHandle token(raw);
-    DWORD size = 0;
-    if (!GetTokenInformation(token.h, TokenUser, nullptr, 0, &size)) {
-        DWORD e = GetLastError();
-        if (e != ERROR_INSUFFICIENT_BUFFER)
-            cache_os_error("query owner token size: " + path, e);
-    }
-    if (!size || size > 65536) fail("invalid owner token size: " + path);
-    std::vector<uint8_t> user(size);
-    if (!GetTokenInformation(token.h, TokenUser, user.data(), size, &size)) {
-        DWORD e = GetLastError();
-        cache_os_error("read owner token: " + path, e);
-    }
-    PSID owner = nullptr;
-    PSECURITY_DESCRIPTOR descriptor = nullptr;
-    DWORD result = GetSecurityInfo(h, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
-        &owner, nullptr, nullptr, nullptr, &descriptor);
-    const bool has_owner = result == ERROR_SUCCESS && owner != nullptr;
-    const bool same = has_owner && EqualSid(owner, reinterpret_cast<TOKEN_USER *>(user.data())->User.Sid);
-    if (descriptor) LocalFree(descriptor);
-    check_owner_result(path, result, has_owner, same);
-}
-
-inline FileToken file_token(HANDLE h, const std::string &path, bool directory, bool owner = true)
+inline FileToken file_token(HANDLE h, const std::string &path, bool directory)
 {
     FileToken result;
     BY_HANDLE_FILE_INFORMATION b;
@@ -155,7 +117,6 @@ inline FileToken file_token(HANDLE h, const std::string &path, bool directory, b
         (b.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
         (!directory && s.NumberOfLinks != 1))
         fail("unsafe cache object (type, hardlink or reparse point): " + path);
-    if (owner) check_owner(h, path);
     result.exists = true;
     result.size = s.EndOfFile.QuadPart;
     return result;
@@ -167,11 +128,15 @@ class CacheFiles {
     CacheHandle lock_;
     FileToken active_, candidate_;
 
+    // Generic file access also requests READ_CONTROL, which is not needed here.
+    static constexpr DWORD read_access = FILE_READ_DATA | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+    static constexpr DWORD write_access = read_access | FILE_WRITE_DATA;
+
     std::wstring path(const std::string &name) const { return wide_path(join(dir_, name)); }
     CacheHandle open_file(const std::string &name, DWORD access, DWORD creation,
         bool optional = false) const {
         const auto native = path(name);
-        CacheHandle h(CreateFileW(native.c_str(), access | READ_CONTROL,
+        CacheHandle h(CreateFileW(native.c_str(), access,
             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, creation,
             FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr));
         if (!h.valid()) {
@@ -183,14 +148,14 @@ class CacheFiles {
         return h;
     }
     FileToken token(const std::string &name) const {
-        auto h = open_file(name, GENERIC_READ, OPEN_EXISTING, true);
+        auto h = open_file(name, read_access, OPEN_EXISTING, true);
         if (!h.valid()) return FileToken();
         FileToken t = file_token(h.h, join(dir_, name), false);
         h.finish();
         return t;
     }
     Bytes read(const std::string &name, FileToken &t, bool optional) const {
-        auto h = open_file(name, GENERIC_READ, OPEN_EXISTING, optional);
+        auto h = open_file(name, read_access, OPEN_EXISTING, optional);
         if (!h.valid()) { t = FileToken(); return {}; }
         t = file_token(h.h, join(dir_, name), false);
         if (t.size > cache_limit) { h.finish(); return {}; }
@@ -237,10 +202,8 @@ public:
     explicit CacheFiles(const Root &root) : dir_(root.path) {
         // Hold non-delete-shared directory handles for the whole transaction.
         // The root has already been resolved through any installation alias.
-        enum class Directory { root, shared, private_cache };
-        auto open_directory = [&](bool owner) {
-            DWORD access = FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES;
-            if (owner) access |= READ_CONTROL;
+        auto open_directory = [&]() {
+            const DWORD access = FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES;
             const auto native = wide_path(dir_);
             CacheHandle h(CreateFileW(native.c_str(),
                 access,
@@ -252,21 +215,20 @@ public:
             }
             return h;
         };
-        auto hold = [&](Directory role) {
-            const bool owner = role == Directory::private_cache;
-            auto h = open_directory(owner);
-            auto t = file_token(h.h, dir_, true, owner);
-            if (role == Directory::root && t.identity() != root.identity)
+        auto hold = [&](bool is_root) {
+            auto h = open_directory();
+            auto t = file_token(h.h, dir_, true);
+            if (is_root && t.identity() != root.identity)
                 fail("cache root changed before lock: " + dir_);
             dirs_.push_back(std::move(h));
             return t.identity();
         };
-        auto create = [&](const char *name, Directory role) {
+        auto create = [&](const char *name) {
             // An empty directory can acquire a reparse point in place even
             // while its handle is held. Recheck the parent around creation.
             const auto parent = dir_;
             const auto parent_handle = dirs_.back().h;
-            file_token(parent_handle, parent, true, false);
+            file_token(parent_handle, parent, true);
             dir_ = join(dir_, name);
             const auto native = wide_path(dir_);
             if (!CreateDirectoryW(native.c_str(), nullptr)) {
@@ -274,19 +236,19 @@ public:
                 if (e != ERROR_ALREADY_EXISTS)
                     cache_os_error("create cache directory: " + dir_, e);
             }
-            const auto identity = hold(role);
-            file_token(parent_handle, parent, true, false);
+            const auto identity = hold(false);
+            file_token(parent_handle, parent, true);
             // Do not open files through a path that no longer identifies
             // the directory we pinned, even if a junction has disappeared.
-            auto current = open_directory(false);
-            if (file_token(current.h, dir_, true, false).identity() != identity)
+            auto current = open_directory();
+            if (file_token(current.h, dir_, true).identity() != identity)
                 fail("cache directory changed before use: " + dir_);
         };
-        hold(Directory::root);
-        create("Output", Directory::shared);
-        create("caches", Directory::shared);
-        create("BetterPushbackAirports.v2.cache", Directory::private_cache);
-        lock_ = open_file("writer.lock", GENERIC_READ | GENERIC_WRITE, OPEN_ALWAYS);
+        hold(true);
+        create("Output");
+        create("caches");
+        create("BetterPushbackAirports.v2.cache");
+        lock_ = open_file("writer.lock", write_access, OPEN_ALWAYS);
         OVERLAPPED range = {};
         if (!LockFileEx(lock_.h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
                 0, 1, 0, &range)) {
@@ -306,7 +268,7 @@ public:
         pending_ = "catalog.tmp." + hex_number(GetCurrentProcessId()) + "." +
             hex_number(std::chrono::steady_clock::now().time_since_epoch().count());
         CacheHandle h;
-        try { h = open_file(pending_, GENERIC_READ | GENERIC_WRITE, CREATE_NEW); }
+        try { h = open_file(pending_, write_access, CREATE_NEW); }
         catch (...) { pending_.clear(); throw; }
         candidate_ = file_token(h.h, join(dir_, pending_), false);
         try {
@@ -351,7 +313,7 @@ public:
         // ReplaceFileW has no supported WRITE_THROUGH flag. Flush the
         // replacement itself; Windows exposes no portable directory fsync.
         try {
-            auto h = open_file("catalog.bpb", GENERIC_READ | GENERIC_WRITE, OPEN_EXISTING);
+            auto h = open_file("catalog.bpb", write_access, OPEN_EXISTING);
             if (!FlushFileBuffers(h.h)) cache_os_error("flush committed cache");
             h.finish();
         } catch (const std::exception &e) {
@@ -406,7 +368,7 @@ public:
     }
 };
 
-enum class CacheObject { root, shared_directory, private_directory, file };
+enum class CacheObject { directory, file };
 
 inline void check_stat(const struct stat &s, CacheObject object, const std::string &path)
 {
@@ -414,10 +376,6 @@ inline void check_stat(const struct stat &s, CacheObject object, const std::stri
     if (file ? !S_ISREG(s.st_mode) : !S_ISDIR(s.st_mode))
         fail("unsafe cache object type: " + path);
     if (file && s.st_nlink != 1) fail("unsafe cache hardlink: " + path);
-    if ((file || object == CacheObject::private_directory) && s.st_uid != geteuid())
-        fail("cache owner is not current user: " + path);
-    if (!file && object != CacheObject::root && (s.st_mode & (S_IWGRP | S_IWOTH)))
-        fail("cache directory writable by group or others: " + path);
 }
 
 inline FileToken file_token(int fd, CacheObject object, const std::string &path)
@@ -510,30 +468,24 @@ class CacheFiles {
         } catch (...) { closedir(d); throw; }
         if (closedir(d)) cache_os_error("close orphan scan");
     }
-    struct Directory {
-        const char *name;
-        CacheObject object;
-    };
-    static const std::array<Directory, 3> &directories() {
-        static const std::array<Directory, 3> chain = {{
-            {"Output", CacheObject::shared_directory},
-            {"caches", CacheObject::shared_directory},
-            {"BetterPushbackAirports.v2.cache", CacheObject::private_directory}
+    static const std::array<const char *, 3> &directories() {
+        static const std::array<const char *, 3> chain = {{
+            "Output", "caches", "BetterPushbackAirports.v2.cache"
         }};
         return chain;
     }
     void check_directory_chain() const {
         std::string path = root_;
         for (size_t i = 0; i < directories().size(); ++i) {
-            const auto &entry = directories()[i];
-            path = join(path, entry.name);
+            const char *name = directories()[i];
+            path = join(path, name);
             struct stat s;
-            if (fstatat(dirs_[i].fd, entry.name, &s, AT_SYMLINK_NOFOLLOW)) {
+            if (fstatat(dirs_[i].fd, name, &s, AT_SYMLINK_NOFOLLOW)) {
                 const int e = errno;
                 cache_os_error("revalidate cache directory: " + path, e);
             }
-            check_stat(s, entry.object, path);
-            auto prior = cache_detail::file_token(dirs_[i + 1].fd, entry.object, path);
+            check_stat(s, CacheObject::directory, path);
+            auto prior = cache_detail::file_token(dirs_[i + 1].fd, CacheObject::directory, path);
             if (s.st_dev != prior.s.st_dev || s.st_ino != prior.s.st_ino)
                 fail("cache directory replaced: " + path);
         }
@@ -545,23 +497,23 @@ public:
             const int e = errno;
             cache_os_error("open cache root: " + root_, e);
         }
-        auto t = cache_detail::file_token(base.fd, CacheObject::root, root_);
+        auto t = cache_detail::file_token(base.fd, CacheObject::directory, root_);
         if ("posix:" + hex_number(t.s.st_dev) + hex_number(t.s.st_ino) != root.identity)
             fail("cache root changed before lock: " + root_);
         dirs_.push_back(std::move(base));
-        for (const auto &entry : directories()) {
-            directory_ = join(directory_, entry.name);
-            bool created = mkdirat(dir(), entry.name, 0700) == 0;
+        for (const char *name : directories()) {
+            directory_ = join(directory_, name);
+            bool created = mkdirat(dir(), name, 0700) == 0;
             if (!created && errno != EEXIST) {
                 const int e = errno;
                 cache_os_error("create cache directory: " + directory_, e);
             }
-            CacheHandle h(openat(dir(), entry.name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+            CacheHandle h(openat(dir(), name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
             if (h.fd < 0) {
                 const int e = errno;
                 cache_os_error("open cache directory: " + directory_, e);
             }
-            cache_detail::file_token(h.fd, entry.object, directory_);
+            cache_detail::file_token(h.fd, CacheObject::directory, directory_);
             if (created && fsync(dir())) cache_os_error("flush new cache directory parent");
             dirs_.push_back(std::move(h));
         }
