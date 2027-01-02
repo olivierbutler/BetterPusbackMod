@@ -11,8 +11,6 @@ BetterPushback provides a pilot-guided pushback and towing workflow for X-Plane 
 > [!TIP]
 > You can read and search this User Guide live inside X-Plane (in 2D, Pop-Out, or VR) from **Plugins > Better Pushback > View Documentation > User Guide** or by clicking **User Guide** in the Preferences window.
 
-This guide describes the owner-review release candidate. Availability on a specific operating system or X-Plane version depends on the final release package and its published compatibility notes.
-
 ## 1. Install and open
 1. Close X-Plane before replacing an existing plugin installation.
 2. Back up the current `BetterPushback` plugin folder and any saved route data.
@@ -57,11 +55,16 @@ At simulator start, Ground Operations is visible for eligible airliners while th
 
 Positions are remembered by window mode, monitor, and side. If a saved display is removed or resized, the window is recovered into a visible area. Ground Operations always opens in the compact presentation at simulator start, regardless of its last presentation.
 
-The Preferences window provides **Standard**, **Large**, and **Extra large** Ground Operations sizes. The selected size scales the complete compact rail or expanded panel, including its text, controls, spacing, and click targets, so larger text is not forced back into the original fixed-size layout.
+The global **Pushback Interface** selector at the bottom of the Preferences window switches cleanly between **Ground Operations** and the classic **Magic Squares** interface. The selection takes effect immediately while BetterPushback is idle and is retained after clicking **Save preferences**. Only one operational interface runs at a time, and both share the exact same planner, tug physics, route cache, and pushback controller.
 
-The global **Pushback interface** preference selects either **Ground Operations** or the original **Legacy magic squares**. The selection changes immediately while BetterPushback is idle and is retained after **Save preferences**. Only one operational interface runs at a time. Changing this preference does not change the planner, tug physics, route cache, or pushback controller. Ground Operations size and auto-expand settings are preserved while legacy mode is selected and return unchanged when Ground Operations is selected again.
+### Preferences window overview
+Open **Plugins > Better Pushback > Preferences...** (or bind `BetterPushback/preference`) to configure BetterPushback across three focused tabs plus the persistent **Pushback Interface** panel below:
 
-In Legacy magic squares mode, use **Magic squares position** in Preferences to move the complete stack vertically. This is the original legacy placement control; the squares themselves are buttons and are not dragged directly.
+- **Interface & Audio:** Choose the UI language, ground crew language policy, ground crew audio volume (release or scroll the slider to hear a live voice preview using your currently selected language/accent), OpenAL radio/sound output devices, and multi-monitor selection.
+- **Current Aircraft tab** *(titled with your loaded aircraft's name on X-Plane 12, or `.acf` filename on X-Plane 11)*: Configure per-aircraft settings -- **Auto disconnect when done**, **Ignore "parking brake set" check**, **Doors/GPU/ASU check**, and **ACF Plugin Exclusion**.
+- **Miscellaneous:** Toggle **Display marshaller**, **Legacy route recall**, **Fast Ground Handling**, **Always connect the tug first**, **Tug starts near the aircraft**, **Pushback speed** (`Normal 1x`, `1.5x`, `2x`), and **Eye Tracker Exclusion**.
+- **Pushback Interface panel (bottom right):** Switch between **Magic Squares** (global override, per-aircraft vertical position `20%-80%`, and per-aircraft visibility) and **Ground Operations** (interface size `Standard` / `Large` / `Extra large`, button click volume with live preview, and **Auto-expand for pilot actions**).
+- **Window controls:** Use the top toolbar to zoom (or hold `Cmd`/`Ctrl` + mouse wheel), switch light/dark themes, toggle **Glass** transparency/tint (`Option`/`Alt` + mouse wheel), pop the window out to an OS window, or click **Made with ImGee** in the bottom-right corner to open the built-in ImGee interface quick-start guide.
 
 The global **Auto-expand for pilot actions** preference is off by default. When enabled, a compact visible rail expands when a new pilot action is required, except for **Call tug** and **Call tow back**, and collapses one second after that action is completed. The completed action collapses the expanded panel whether it was opened automatically or manually. It never reopens a hidden window. A second required action during the delay keeps the panel expanded. With the preference disabled, expand and collapse are entirely manual. Toggling the option takes effect immediately; select **Save preferences** to retain it across simulator starts.
 
@@ -157,32 +160,31 @@ Runtime telemetry recording is disabled in normal release builds. Diagnostic bui
 
 When reporting a problem, include the X-Plane version, operating system, aircraft, airport and stand, display arrangement, the exact workflow step, and the relevant `Log.txt`. Keep a backup of the previous working plugin until the new release has passed a complete local pushback.
 
-## 9. Current release scope
-The current owner-review candidate includes:
+## 9. Release highlights
+This release includes:
 
-- compact and expanded Ground Operations presentations, including pop-out and remembered multi-monitor placement;
+- X-Plane 12 native **Panel Graphics** UI rendering (`ImgWindow v2` + `ImGee` + `DynaXPLM`, with automatic OpenGL fallback on X-Plane 11 and earlier X-Plane 12 runtimes);
+- redesigned 3-tab Preferences window with live multi-accent ground-crew audio preview, unified **Pushback Interface** switcher, zoom/theme/Glass controls, and searchable in-sim User Guide;
+- compact and expanded Ground Operations presentations, including pop-out and remembered multi-monitor placement, alongside classic **Magic Squares** support;
 - explicit Call tug, Plan push, and brake gates, with manual disconnect and clear-signal gates unless automatic completion is enabled for the aircraft;
-- manual route planning with the legacy route-following behavior;
-- two guarded saved-route slots per matching gate/stand and aircraft profile;
-- Pause/Resume and safe End operation behavior;
-- normal-operation wing-walker signals and one-time Emergency Tow;
-- simulator-local flight and weather context;
-- default-off runtime telemetry and classic-command recovery paths.
-
-Release acceptance still depends on the owner's final review, supported-platform builds, packaging checks, and live simulator validation.
+- manual route planning with BetterPushback's route-following behavior and two guarded saved-route slots per matching gate/stand and aircraft profile;
+- Pause/Resume, safe End operation, normal-operation wing-walker signals, and one-time Emergency Tow;
+- simulator-local flight and weather context, default-off runtime telemetry, and classic-command recovery paths.
 
 ## 10. Future roadmap
-The following items are candidates for separate owner approval and validation, not promises for the current release:
+Potential areas for future exploration:
 
 - user-selectable display language with an Automatic/X-Plane-language option, explicit overrides, English fallback, and locale-specific short rail labels;
-- optional SDK 4.4 native ImGui rendering with an earlier-runtime fallback;
 - a separately scoped projected-ImGui planner overlay prototype;
-- broader Windows, macOS/Metal, Linux, X-Plane 11/12, multi-display, scaling, VR, and long-session validation;
-- additional accessibility, recovery, and tug-driver presentation refinements supported by measurable acceptance criteria.
-
-Operational behavior changes remain separate from renderer modernization so each change can be reviewed, measured, and rolled back independently.
+- broader Windows, macOS/Metal, Linux, X-Plane 11/12, multi-display, scaling, VR, and long-session refinements;
+- additional accessibility, recovery, and tug-driver presentation enhancements.
 
 ## 11. Safety notice and credits
 BetterPushback is an entertainment add-on. It is not intended for flight training, real-world aircraft operation, or safety-critical use.
 
-Original Better Pushback by Saso Kiselkov. This maintained fork and its release materials preserve the repository's existing copyright, license, attribution, and third-party asset notices.
+- **Original Author:** Sašo Kiselkov (`@skiselkov`).
+- **X-Plane 12 Maintainer:** Olivier Butler (`@olivierbutler`).
+- **UI Modernization, Panel Graphics & Build Infrastructure:** Steven L. Goldberg (`@slgoldberg`) -- `ImgWindow v2` / `ImGee` / `DynaXPLM` Panel Graphics migration, redesigned Preferences & live voice preview UI, in-sim User Guide & PDF pipeline, and unified CMake + 3-OS CI.
+- **Additional Contributors:** Robwell, `@EZSIMULATIONS`, `@wahltho`, and community translators/voice contributors.
+
+This maintained fork and its release materials preserve the repository's existing copyright, license, attribution, and third-party asset notices.

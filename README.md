@@ -103,30 +103,46 @@ https://github.com/olivierbutler/BetterPusbackMod/releases
 
 ## Building BetterPushback
 
-To build BetterPushback, check to see you have the pre-requisites installed. The
-Linux and Windows versions are built in one step on an Ubuntu 16.04 (or
-compatible) machine and the Mac version is obviously built on macOS (10.9
-or later).
+### Recommended: GitHub Actions 3-OS CI & Unified CMake (Official Releases)
 
->Note: __on macOS only__ , by using the option ```-f```, the script will build also the linux and windows versions. see ```README-docker.md```. Use ```-m``` on a development build to emulate the enlarged macOS Ground Operations layout on Windows or Linux.
+Official release bundles are built and packaged automatically via **GitHub Actions** (`.github/workflows/build.yml`), which compiles universal macOS (`x86_64` + `arm64`), Linux (`x86_64`), and Windows (`x86_64`) binaries using unified CMake, generates and verifies the companion PDF User Guide, and uploads a ready-to-install `BetterPushback_V<version>.zip` artifact.
 
-For the Linux and Mac build pre-requisites, see ```build_xpl.sh```
+For local CMake builds (macOS, Linux, or Windows cross-compile):
 
-### Operational interface selection
+```bash
+git clone --recursive https://github.com/olivierbutler/BetterPusbackMod.git
+cmake -S BetterPusbackMod/src -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
 
-The global **Pushback interface** preference selects either the Ground
-Operations panel or the original BetterPushback **Legacy magic squares**.
-The choice is remembered across simulator starts and the two interfaces are
-mutually exclusive. Both use the same planner, commands, tug controller,
-physics, route cache, and automatic-completion option.
-When legacy mode is selected, the original per-aircraft **Magic squares
-position** slider is available in Preferences and moves the complete stack
-vertically between 20% and 80% of the selected monitor.
+*(CMake automatically initializes the `src/ImgWindow` and nested `ImGee` submodules if a checkout was cloned without `--recursive`. A matching sibling checkout of `libacfutils` is required; see [libacfutils Library Required](#libacfutils-library-required) below.)*
 
-Ground Operations presents disconnect/reconnect and clear-signal actions in
-the panel. Legacy mode restores the original shortcut windows and its original
-disconnect/reconnect buttons. Enabling **Auto disconnect when done** for the aircraft
-preference completes the post-push actions automatically in either mode.
+### Versioning & Releases
+
+Plugin versions (`BP_PLUGIN_VERSION`), PDF headers, and release `.zip` filenames are stamped automatically at build time from the latest git tag via `git describe --abbrev=0 --tags`.
+
+- **Branch / PR pushes** produce test `.zip` artifacts stamped with the most recent existing tag.
+- **Official releases & hotfixes:** Create and push a new git tag on the tested commit (for example `git tag v1.19 && git push origin v1.19`, or draft a new release tag in the GitHub UI). Pushing the tag automatically triggers the 3-OS GitHub Actions workflow to build and package `BetterPushback_V1.19.zip` cleanly.
+
+### Legacy Local Scripts & Docker (Deprecated for Official Releases)
+
+> **Deprecated for official releases:** The legacy shell scripts (`build_release`, `build_xpl.sh`, `install_xplane.sh`) and Docker workflow (`Dockerfile.win-lin` / `README-docker.md`) are retained for local development, debugging, and quick testing only. Always use GitHub Actions CI (or unified CMake) for official release builds so all submodules, Panel Graphics flags, and generated PDF/Markdown documentation assets stay in sync.
+
+For reference on the legacy scripts:
+- `./build_release [-f]` -- legacy local multi-platform packaging script (`-f` invokes Docker on macOS; see `README-docker.md`).
+- `./build_xpl.sh [-f]` -- builds only the `.xpl` binaries locally (`-m` emulates enlarged macOS Ground Operations layout on Windows/Linux).
+- `./install_xplane.sh` -- copies local `.xpl` outputs to `XPLANE_PLUGIN_DIR`.
+
+For details on how to add tug liveries, see `objects/tugs/LIVERIES_HOWTO.txt`.
+To add a voice set, see `data/msgs/README.txt`.
+
+### Modernized Preferences UI & Operational Interface Selection
+
+BetterPushback uses **ImgWindow v2** + **ImGee** (`ImGui v1.92.8`) with native **X-Plane 12 Panel Graphics** rendering (automatically falling back to OpenGL on X-Plane 11 and earlier XP12 runtimes via `DynaXPLM`):
+
+- **3-tab Preferences window:** Organized into **Interface & Audio** (UI language, ground crew language & volume slider with live multi-accent audio preview, OpenAL output devices, and monitor selection), a dedicated **per-aircraft tab** (titled with the loaded aircraft's name on XP12 or `.acf` filename on XP11), and **Miscellaneous** (marshaller, route recall, Fast Ground Handling, tug staging, pushback speed, and eye-tracker exclusion).
+- **Window controls:** Supports live font zoom (`Cmd`/`Ctrl` + mouse wheel or toolbar), light/dark themes, Glass transparency/tint, dynamic cursors, OS pop-out windows, VR placement with Follow-on-Teleport, and a searchable **in-sim User Guide** (**Plugins > Better Pushback > View Documentation > User Guide** or the **User Guide** button in Preferences).
+- **Unified Pushback Interface selector:** Located in the lower panel across all tabs, switching cleanly between **Ground Operations** (interface size, button click volume with live preview, auto-expand) and **Magic Squares** (global override, per-aircraft vertical position 20%-80%, and per-aircraft visibility). Both interfaces share the same planner, commands, tug controller, physics, route cache, and auto-disconnect behavior.
 
 ### Optional legacy routes and Fast Ground Handling
 
@@ -154,39 +170,12 @@ not change. Manual towing, tug approach/departure and handling animations
 are not sped up. Grip and braking distance can limit the time saved.
 
 The old **Classic Mode** preset is retired. Existing enabled Classic settings
-are migrated once to Legacy magic squares, automatic completion, marshaller
+are migrated once to Magic Squares, automatic completion, marshaller
 off and Legacy route recall on; existing explicit values of the new settings
 are retained. The Fast setting is retained independently. Fast and Legacy route
 recall remain global and are saved through Preferences. Auto disconnect follows
 the upstream per-aircraft setting, falling back to the previous global value
 when no aircraft-specific value exists.
-
-The global build script is located here and is called '```build_release```'.
-Once you have the pre-requisite build packages installed, simply run:
-***
-```
-$ ./build_release [-f]
-```
-This builds the dependencies and then proceeds to build BetterPushback for the appropriate target platforms. Please note that this builds a
-stand-alone version of the plugin that is to be installed into the global
-Resources/plugins directory in X-Plane.
-***
-```
-$ ./build_xpl.sh [-f]
-```
-This builds only the `.xpl` files. The option described above can also be used.
-***
-```
-$ ./install_xplane.sh
-```
-Copy the .xpl files to the x-plane and change the quarantine attribute of the ```mac.xpl``` file.
-In the script, just set ```XPLANE_PLUGIN_DIR``` accordingly.
-***
-
-For details on how to add tug liveries, see
-`objects/tugs/LIVERIES_HOWTO.txt`.
-
-To add a voice set, see `data/msgs/README.txt` for the information.
 
 ## Running the regression tests
 
@@ -227,6 +216,7 @@ BetterPushback registers these X-Plane commands:
 - `BetterPushback/cab_camera`: View from the tug cab.
 - `BetterPushback/recreate_scenery_routes`: Recreate scenery routes from WED files.
 - `BetterPushback/preference`: Open the preference window.
+- `BetterPushback/user_guide`: Open or close the searchable in-sim User Guide window.
 - `BetterPushback/reload`: Reload BetterPushback (disabled if pushback is running,
   the planner is open, or the preferences window is active).
 - `BetterPushback/abort_push`: Abort pushback during coupled push.
@@ -254,9 +244,12 @@ As I found out in the last view days the relation to this library are very hard 
 The library can be found here:
 https://github.com/olivierbutler/libacfutils
 
-### CREDIT
+### Credits & Modernization
 
-Original version by skiselkov: https://github.com/skiselkov/BetterPushbackC
+- **Original Author:** Sašo Kiselkov (`@skiselkov`) -- https://github.com/skiselkov/BetterPushbackC
+- **X-Plane 12 Maintainer:** Olivier Butler (`@olivierbutler`) -- https://github.com/olivierbutler/BetterPusbackMod
+- **UI Modernization, Panel Graphics & Build Infrastructure:** Steven L. Goldberg (`@slgoldberg`) -- X-Plane 12 Panel Graphics migration via [ImgWindow v2](https://github.com/slgoldberg/ImgWindow), [ImGee](https://github.com/slgoldberg/ImGee), and [DynaXPLM](https://github.com/slgoldberg/DynaXPLM) (`ImGui v1.92.8`), redesigned Preferences & live multi-accent audio preview UI, searchable in-sim User Guide & dual-target PDF pipeline, and unified CMake + 3-OS GitHub Actions CI.
+- **Additional Contributors:** Robwell, `@EZSIMULATIONS` (Ground Operations panel), `@wahltho` (Fast Ground Handling, pushback speed, and community fixes).
 
 ### DISCLAIMER
 

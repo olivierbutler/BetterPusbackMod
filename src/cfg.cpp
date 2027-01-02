@@ -1378,19 +1378,23 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::TextUnformatted(_("Applies to:"));
         ImGui::PopFontRole();
         ImGui::SameLine(0.0f, std::round(6.0f * zoom));
+        ImGui::PushFontRole(ImGui::ImFontRole::Bold);
         if (per_aircraft_is_global) {
-          ImGui::Markdown::Text("<pill=#5c6bc0>GLOBAL (per_aircraft_is_global)</pill>");
+          ImGui::Markdown::Text("<badge=#5c6bc0>GLOBAL (per_aircraft_is_global)</badge>");
         } else if (!acfUiFull.empty()) {
-          const std::string acfPill =
-              std::string("<pill=#2e7d32>") + acfUiFull + "</pill>";
-          ImGui::Markdown::Text(acfPill);
+          const std::string acfBadge =
+              std::string("<badge=#2e7d32>") + acfUiFull + "</badge>";
+          ImGui::Markdown::Text(acfBadge);
           if (curAcf[0] != '\0' && acfUiFull != curAcf) {
+            ImGui::PopFontRole();
             ImGui::SameLine(0.0f, std::round(6.0f * zoom));
             ImGui::TextDisabled("(%s)", curAcf);
+            ImGui::PushFontRole(ImGui::ImFontRole::Bold);
           }
         } else {
-          ImGui::Markdown::Text("<pill=#607d8b>No aircraft loaded</pill>");
+          ImGui::Markdown::Text("<badge=#607d8b>No aircraft loaded</badge>");
         }
+        ImGui::PopFontRole();
       }
       ImGui::Separator();
       ImGui::Dummy(ImVec2(0.0f, std::round(2.0f * zoom)));
