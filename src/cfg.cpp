@@ -1383,9 +1383,9 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
         ImGui::PushFontRole(ImGui::ImFontRole::Bold);
       } else if (useTealTab) {
-        ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(0.035f, 0.180f, 0.225f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4(0.065f, 0.315f, 0.385f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_TabSelected, ImVec4(0.043f, 0.239f, 0.290f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(0.039f, 0.329f, 0.392f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4(0.078f, 0.518f, 0.612f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_TabSelected, ImVec4(0.051f, 0.431f, 0.510f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
         ImGui::PushFontRole(ImGui::ImFontRole::MonospaceMedium);
       }
@@ -1422,14 +1422,14 @@ void SettingsWindow::buildPreferencesContent() {
           ImGui::Markdown::Text(acfBadge);
           if (curAcf[0] != '\0') {
             ImGui::SameLine(0.0f, std::round(6.0f * zoom));
-            static const ImVec4 kAcfFileBg(0.043f, 0.239f, 0.290f, 1.0f);  // #0b3d4a deep marine-pine
+            static const ImVec4 kAcfFileBg(0.051f, 0.431f, 0.510f, 1.0f);  // #0d6e82 bright ocean blue-teal
             static const ImVec4 kAcfFileFg(1.0f, 1.0f, 1.0f, 1.0f);
             ImGui::PushFontRole(ImGui::ImFontRole::MonospaceMedium);
             ImGui::Badge(curAcf, kAcfFileBg, &kAcfFileFg);
             ImGui::PopFontRole();
           }
         } else if (curAcf[0] != '\0') {
-          static const ImVec4 kAcfFileBg(0.043f, 0.239f, 0.290f, 1.0f);  // #0b3d4a deep marine-pine
+          static const ImVec4 kAcfFileBg(0.051f, 0.431f, 0.510f, 1.0f);  // #0d6e82 bright ocean blue-teal
           static const ImVec4 kAcfFileFg(1.0f, 1.0f, 1.0f, 1.0f);
           ImGui::PushFontRole(ImGui::ImFontRole::MonospaceMedium);
           ImGui::Badge(curAcf, kAcfFileBg, &kAcfFileFg);
