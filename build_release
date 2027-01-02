@@ -35,6 +35,8 @@ DIST_FILES=(
     'BetterPushback_doors.cfg'					''
     'plg_exclude.cfg'					''
     'COPYING'					''
+    'Documentation/md/USER_GUIDE.md'				''
+    'Documentation/BetterPushback_User_Guide.pdf'		''
     'data/msgs/README.txt'			''
     'data/msgs/cc_aliases.cfg'			''
     'objects/tugs/LIVERIES_HOWTO.txt'		''
@@ -163,6 +165,16 @@ set -e
 set -- -f
 source ./build_xpl.sh 
 
+if python3 -c "import reportlab, PIL" >/dev/null 2>&1; then
+	python3 src/ImgWindow/contrib/ImGee/tools/generate_manual.py \
+	    --output "Documentation/BetterPushback_User_Guide.pdf" \
+	    --title "BetterPushback User Guide" \
+	    --subtitle "X-Plane 11 & X-Plane 12 -- v${version}" \
+	    --header "BetterPushback User Guide -- v${version}" \
+	    --footer "BetterPushback for X-Plane -- S. Kiselkov, Robwell, O. Butler & Contributors" \
+	    "Documentation/md/USER_GUIDE.md"
+fi
+
 install_xtra_files
 install_po_files
 install_audio_files
@@ -170,5 +182,7 @@ install_icon_files
 install_tug_files
 install_override_files
 install_font_files
+
+zip -r "$ZIP_DELIVERY_FILE" BetterPushback
 
 set +e

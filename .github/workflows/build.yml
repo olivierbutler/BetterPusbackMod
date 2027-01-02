@@ -1,0 +1,401 @@
+name: "Build & Package BetterPushback"
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  BUILD_TYPE: Release
+  LIBACFUTILS_REPO: https://github.com/olivierbutler/libacfutils.git
+  LIBACFUTILS_SHA: e89d7cb2061b7c3ebd24ec719ed1d84c78297a01
+
+jobs:
+  build-win-lin:
+    name: Build Linux & Windows (x86_64)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:bookworm
+    steps:
+      - name: Install build dependencies
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates \
+            build-essential \
+            cmake \
+            git \
+            pkg-config \
+            autoconf \
+            automake \
+            libtool \
+            gettext \
+            zip \
+            unzip \
+            bzip2 \
+            xz-utils \
+            perl \
+            file \
+            python3 \
+            qt5-qmake \
+            qtbase5-dev \
+            mingw-w64 \
+            gcc-mingw-w64-x86-64-posix \
+            g++-mingw-w64-x86-64-posix \
+            libz-mingw-w64-dev \
+            libgl1-mesa-dev \
+            libglu1-mesa-dev \
+            libx11-dev \
+            libxcursor-dev \
+            libasound2-dev \
+            libpulse-dev
+          update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+          update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Mark workspace as git safe.directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Restore prebuilt libacfutils cache (Linux + Windows)
+        id: cache-libacfutils
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/libacfutils
+          key: libacfutils-win-lin-bookworm-v1-${{ env.LIBACFUTILS_SHA }}
+
+      - name: Build libacfutils (Linux + Windows) on cache miss
+        if: steps.cache-libacfutils.outputs.cache-hit != 'true'
+        run: |
+          set -euxo pipefail
+          rm -rf /tmp/libacfutils
+          git clone "${LIBACFUTILS_REPO}" /tmp/libacfutils
+          git -C /tmp/libacfutils checkout "${LIBACFUTILS_SHA}"
+          cd /tmp/libacfutils
+          git submodule update --init --recursive mingw-std-threads
+          ( cd mingw-std-threads && git checkout 6c2061b7da41d6aa1b2162ff4383ec3ece864bc6 )
+          export minimal=0
+          export CMAKE_POLICY_VERSION_MINIMUM=3.5
+          ( cd zlib && ./build_zlib_deps )
+          ( cd libiconv && ./build_libiconv_deps )
+          ( cd libclipboard && ./build_libclipboard_deps )
+          ( cd libpng && ./build_libpng_deps )
+          ( cd libxml2 && ./build_libxml2_deps )
+          ( cd freetype && ./build_freetype_deps )
+          ( cd cairo && ./build_cairo_deps )
+          ( cd opus && ./build_opus_deps )
+          ( cd ssl && ./build_ssl_deps )
+          ( cd curl && ./build_curl_deps )
+          ( cd pcre2 && ./build_pcre2_deps )
+          ( cd glew && ./build_glew_deps )
+          ( cd openal-soft && ./build_openal )
+          ( cd cglm && ./build_cglm )
+          ( cd lzma/qmake && ./build-win-lin )
+          ( cd qmake && ./build-win-lin -E )
+
+      - name: Save prebuilt libacfutils cache (Linux + Windows)
+        if: steps.cache-libacfutils.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/libacfutils
+          key: libacfutils-win-lin-bookworm-v1-${{ env.LIBACFUTILS_SHA }}
+
+      - name: Configure & Build Windows (win_x64)
+        run: |
+          cmake -S . -B build-win \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DCMAKE_TOOLCHAIN_FILE=src/XCompile.cmake \
+            -DHOST=x86_64-w64-mingw32 \
+            -DLIBACFUTILS=/tmp/libacfutils
+          cmake --build build-win -j"$(nproc)"
+          rm -f win_x64/libBetterPushback.xpl.dll.a
+          x86_64-w64-mingw32-strip win_x64/BetterPushback.xpl
+          ls -lh win_x64/BetterPushback.xpl
+
+      - name: Configure & Build Linux (lin_x64)
+        run: |
+          cmake -S . -B build-lin \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DLIBACFUTILS=/tmp/libacfutils
+          cmake --build build-lin -j"$(nproc)"
+          strip lin_x64/BetterPushback.xpl
+          ls -lh lin_x64/BetterPushback.xpl
+
+      - name: Verify zero hard XPLM 4.4.0 imports
+        run: |
+          if nm -u lin_x64/BetterPushback.xpl | grep -E "XPLMCreateTexture|XPLMDestroyTexture|XPLMDrawPanel"; then
+            echo "::error::Linux binary has hard load-time XPLM440 imports!"
+            exit 1
+          fi
+          if x86_64-w64-mingw32-objdump -p win_x64/BetterPushback.xpl | grep -E "XPLMCreateTexture|XPLMDestroyTexture|XPLMDrawPanel"; then
+            echo "::error::Windows binary has hard load-time XPLM440 imports!"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries-win
+          path: win_x64/BetterPushback.xpl
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries-lin
+          path: lin_x64/BetterPushback.xpl
+          if-no-files-found: error
+
+  build-mac:
+    name: Build macOS (Universal x86_64 + arm64)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Restore prebuilt libacfutils cache (macOS Universal)
+        id: cache-libacfutils
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/libacfutils
+          key: libacfutils-mac-v1-${{ env.LIBACFUTILS_SHA }}
+
+      - name: Build libacfutils (macOS Universal) on cache miss
+        if: steps.cache-libacfutils.outputs.cache-hit != 'true'
+        run: |
+          set -euxo pipefail
+          brew install pkg-config gnu-sed
+          rm -rf /tmp/libacfutils
+          git clone "${LIBACFUTILS_REPO}" /tmp/libacfutils
+          git -C /tmp/libacfutils checkout "${LIBACFUTILS_SHA}"
+          cd /tmp/libacfutils
+          export minimal=0
+          export CMAKE_POLICY_VERSION_MINIMUM=3.5
+          ( cd zlib && ./build_zlib_deps )
+          ( cd libiconv && ./build_libiconv_deps )
+          ( cd libclipboard && ./build_libclipboard_deps )
+          ( cd libpng && ./build_libpng_deps )
+          ( cd libxml2 && ./build_libxml2_deps )
+          ( cd freetype && ./build_freetype_deps )
+          ( cd cairo && ./build_cairo_deps )
+          ( cd opus && ./build_opus_deps )
+          ( cd ssl && ./build_ssl_deps )
+          ( cd curl && ./build_curl_deps )
+          ( cd pcre2 && ./build_pcre2_deps )
+          ( cd glew && ./build_glew_deps )
+          ( cd openal-soft && ./build_openal )
+          ( cd cglm && ./build_cglm )
+
+          # Build liblzma.a directly (no Qt/qmake needed on macOS)
+          mkdir -p lzma/qmake/mac-64 /tmp/lzma-obj
+          for src in lzma/C/*.c; do
+            case "$(basename "$src")" in
+              DllSecur.c|LzFindMt.c|MtCoder.c|Threads.c) continue ;;
+            esac
+            clang -O2 -arch x86_64 -arch arm64 -mmacosx-version-min=12.0 \
+              -D_7ZIP_ST -fvisibility=hidden -Ilzma/C \
+              -c "$src" -o "/tmp/lzma-obj/$(basename "$src").o"
+          done
+          ar rcs lzma/qmake/mac-64/liblzma.a /tmp/lzma-obj/*.o
+
+          # Build libacfutils.a directly (no Qt/qmake needed on macOS)
+          mkdir -p qmake/mac64 /tmp/acf-obj
+          ACFUTILS_VER="$(git rev-parse --short HEAD)"
+          COMMON_FLAGS=(
+            -std=c11 -O2 -arch x86_64 -arch arm64 -mmacosx-version-min=12.0
+            -fvisibility=hidden -Wno-deprecated-declarations
+            -D_GNU_SOURCE -DDEBUG -D_FILE_OFFSET_BITS=64 -DGL_GLEXT_PROTOTYPES
+            -DACFUTILS_BUILD -DAL_ALEXT_PROTOTYPES -DGLEW_STATIC -DJSMN_STATIC
+            -DLACF_GLEW_USE_NATIVE_TLS=0
+            -DLIBACFUTILS_VERSION="\"${ACFUTILS_VER}\""
+            -DXPLM200=1 -DXPLM210=1 -DXPLM300=1 -DXPLM301=1 -DXPLM303=1
+            -DXPLM400=1 -DXPLM411=1 -DXPLM420=1
+            -DAPL=1 -DIBM=0 -DLIN=0 -DTARGET_OS_MAC=1
+            -Isrc -ISDK/CHeaders/XPLM -ISDK/CHeaders/Widgets -Ilzma/C
+            -Ilibpng/libpng-mac-64/include
+            -Icairo/cairo-mac-64/include/cairo
+            -Ifreetype/freetype-mac-64/include/freetype2
+            -Iglew/glew-1.13.0-mac-64/install/include
+            -Iopenal-soft/openal-soft-1.21.0-mac-64/build/install/include/AL
+            -Iopus/opusfile-mac-64/include/opus
+            -Iopus/libogg-mac-64/install/include
+            -Iopus/opus-mac-64/include/opus
+            -Icurl/libcurl-mac-64/include
+            -Issl/openssl-mac-64/include
+            -Ilibxml2/libxml2-mac-64/include/libxml2
+            -Ipcre2/pcre2-mac-64/include
+            -Ilibiconv/libiconv-mac-64/include
+            -Izlib/zlib-mac-64/include
+            -Icglm/cglm-0.7.9/include
+            -Ilibclipboard/libclipboard-mac-64/include
+          )
+          SRCS=(
+            src/acf_file.c src/airportdb.c src/avl.c src/base64.c src/cmd.c
+            src/compress_7z.c src/compress_zip.c src/compress_zlib.c src/conf.c
+            src/core.c src/crc64.c src/dr.c src/dr_cmd_reg.c src/except.c
+            src/GeomagnetismLibrary.c src/geom.c src/helpers.c src/hexcode.c
+            src/htbl.c src/icao2cc.c src/intl.c src/list.c src/log.c src/math.c
+            src/osrand.c src/perf.c src/taskq.c src/time.c src/thread.c
+            src/tumbler.c src/vector.c src/wmm.c src/worker.c
+            src/zip/zip.c ucpp/mem.c ucpp/nhash.c ucpp/cpp.c ucpp/lexer.c
+            ucpp/assert.c ucpp/macro.c ucpp/eval.c
+            src/png.c src/cairo_utils.c src/mt_cairo_render.c src/widget.c src/dsf.c
+            src/apps.c src/chartdb.c src/chart_prov_autorouter.c
+            src/chart_prov_common.c src/chart_prov_faa.c src/chart_prov_navigraph.c
+            src/font_utils.c src/glctx.c src/glew.c src/glew_os.c src/glutils.c
+            src/lacf_gl_pic.c src/minimp3.c src/odb.c src/paste.c src/riff.c
+            src/shader.c src/wav.c src/platform/cursor-mac.m
+          )
+          for src in "${SRCS[@]}"; do
+            obj="/tmp/acf-obj/$(echo "$src" | tr '/' '_').o"
+            clang "${COMMON_FLAGS[@]}" -c "$src" -o "$obj"
+          done
+          ar rcs qmake/mac64/libacfutils.a /tmp/acf-obj/*.o
+          rm -rf /tmp/lzma-obj /tmp/acf-obj
+
+      - name: Save prebuilt libacfutils cache (macOS Universal)
+        if: steps.cache-libacfutils.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/libacfutils
+          key: libacfutils-mac-v1-${{ env.LIBACFUTILS_SHA }}
+
+      - name: Configure & Build macOS Universal (mac_x64)
+        run: |
+          cmake -S . -B build-mac \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DLIBACFUTILS=/tmp/libacfutils
+          cmake --build build-mac -j"$(sysctl -n hw.ncpu)"
+          strip -x mac_x64/BetterPushback.xpl
+
+      - name: Verify Universal 2 architectures and zero hard XPLM440 imports
+        run: |
+          LIPO_OUT="$(lipo -info mac_x64/BetterPushback.xpl)"
+          echo "$LIPO_OUT"
+          if [[ "$LIPO_OUT" != *"x86_64"* || "$LIPO_OUT" != *"arm64"* ]]; then
+            echo "::error::Expected Universal 2 (x86_64 + arm64) binary, got: $LIPO_OUT"
+            exit 1
+          fi
+          if nm -u mac_x64/BetterPushback.xpl | grep -E "XPLMCreateTexture|XPLMDestroyTexture|XPLMDrawPanel"; then
+            echo "::error::macOS binary has hard load-time XPLM440 imports!"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binaries-mac
+          path: mac_x64/BetterPushback.xpl
+          if-no-files-found: error
+
+  package:
+    name: Package Release Bundle (.zip)
+    needs: [build-win-lin, build-mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries-lin
+          path: BetterPushback/lin_x64
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries-win
+          path: BetterPushback/win_x64
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries-mac
+          path: BetterPushback/mac_x64
+
+      - name: Generate & verify BetterPushback User Guide PDF
+        run: |
+          set -euxo pipefail
+          python3 -m pip install --quiet reportlab pillow pypdf
+          VER="$(git describe --abbrev=0 --tags 2>/dev/null || echo v1.16)"
+          python3 src/ImgWindow/contrib/ImGee/tools/generate_manual.py \
+            --output "Documentation/BetterPushback_User_Guide.pdf" \
+            --title "BetterPushback User Guide" \
+            --subtitle "X-Plane 11 & X-Plane 12 -- ${VER}" \
+            --header "BetterPushback User Guide -- ${VER}" \
+            --footer "BetterPushback for X-Plane -- S. Kiselkov, Robwell, O. Butler & Contributors" \
+            "Documentation/md/USER_GUIDE.md"
+          python3 - <<'EOF'
+          import sys, pypdf
+          r = pypdf.PdfReader("Documentation/BetterPushback_User_Guide.pdf")
+          print(f"PDF verified: {len(r.pages)} pages, {len(r.outline)} outline entries")
+          assert len(r.pages) >= 2, "PDF unexpectedly short"
+          full = "\n".join((p.extract_text() or "") for p in r.pages)
+          for bad in ("ImGee: Modern Ergonomic UI Toolkit", "##### ", "[badge=", "[pill="):
+              if bad in full:
+                  print(f"ERROR: Found unexpected artifact in PDF: {bad!r}", file=sys.stderr)
+                  sys.exit(1)
+          EOF
+
+      - name: Assemble BetterPushback release payload & zip
+        run: |
+          set -euxo pipefail
+          install_file() {
+            local src="$1"
+            local dstdir="BetterPushback/$(dirname "$src")"
+            mkdir -p "$dstdir"
+            cp -p "$src" "$dstdir/"
+          }
+
+          for f in \
+            BetterPushback_doors.cfg \
+            plg_exclude.cfg \
+            COPYING \
+            Documentation/md/USER_GUIDE.md \
+            Documentation/BetterPushback_User_Guide.pdf \
+            data/msgs/README.txt \
+            data/msgs/cc_aliases.cfg \
+            objects/tugs/LIVERIES_HOWTO.txt \
+            objects/tugs/readme.txt \
+            objects/night_lamp.obj \
+            objects/wing_walker/ATTRIBUTION.txt \
+            objects/wing_walker/wing_walker.obj \
+            objects/wing_walker/wing_walker.png \
+            objects/wing_walker/wing_walker_lit.png; do
+            [ -f "$f" ] && install_file "$f"
+          done
+
+          find data/po -type f -iname '*.po' | while read -r f; do install_file "$f"; done
+          find data/msgs -type f -iname '*.opus' | while read -r f; do install_file "$f"; done
+          find data/icons -type f -iname '*.png' | while read -r f; do install_file "$f"; done
+          find data/fonts -type f \( -iname '*.otf' -o -iname '*.ttf' \) | while read -r f; do install_file "$f"; done
+          find objects/tugs -type f \( -iname '*.obj' -o -iname '*.cfg' -o -iname '*.wav' -o -iname '*.opus' -o -iname '*.png' \) | while read -r f; do install_file "$f"; done
+          find objects/override -type f -iname '*.acf' | while read -r f; do install_file "$f"; done
+
+          VER="$(git describe --abbrev=0 --tags 2>/dev/null || echo dev)"
+          VER="${VER#v}"
+          VER="${VER#V}"
+          ZIP_NAME="BetterPushback_V${VER}.zip"
+          zip -r "$ZIP_NAME" BetterPushback
+          ls -lh "$ZIP_NAME"
+          echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ZIP_NAME }}
+          path: ${{ env.ZIP_NAME }}
+          if-no-files-found: error

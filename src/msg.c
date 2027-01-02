@@ -295,8 +295,186 @@ msg_init(const char *my_lang, const char *icao, lang_pref_t lang_pref) {
     return (B_FALSE);
 }
 
+static alc_t *preview_alc = NULL;
+static wav_t *preview_wav = NULL;
+static int preview_last_clip = -1;
+static char preview_last_dir[32] = "";
+
+void
+msg_preview_fini(void) {
+    if (preview_wav != NULL) {
+        wav_stop(preview_wav);
+        wav_free(preview_wav);
+        preview_wav = NULL;
+    }
+    if (preview_alc != NULL) {
+        openal_fini(preview_alc);
+        preview_alc = NULL;
+    }
+    preview_last_clip = -1;
+    preview_last_dir[0] = '\0';
+}
+
+static bool_t
+preview_dir_has_clip(const char *dir_name, const char *filename) {
+    char *path = mkpathname(bp_xpdir, bp_plugindir, "data", "msgs",
+                            dir_name, filename, NULL);
+    bool_t ok = file_exists(path, NULL);
+    free(path);
+    return (ok);
+}
+
+static void
+preview_pool_add(const char **pool, int *count, int max_count,
+                 const char *dir_name, const char *filename) {
+    if (*count >= max_count || dir_name == NULL || dir_name[0] == '\0')
+        return;
+    for (int i = 0; i < *count; i++) {
+        if (strcmp(pool[i], dir_name) == 0)
+            return;
+    }
+    if (preview_dir_has_clip(dir_name, filename)) {
+        pool[*count] = dir_name;
+        (*count)++;
+    }
+}
+
+static const char *
+resolve_preview_voice_dir(const char *filename) {
+    static const char *const kEnglishDirs[] = {
+        "en(brittany)", "en(catstrator)", "en(jonfly)",
+        "en_GB", "en_AU", "en_BR", "en_JM", "en_JM(2)", "en_SE",
+        "en-de", "en-es", "en-fr", "en-pt", "en-ru", "en"
+    };
+    static char custom_dir[32];
+    static char base_dir[8];
+    const char *pool[20];
+    int pool_count = 0;
+    const char *lang = NULL;
+    int lang_pref = LANG_PREF_MATCH_REAL;
+
+    if (bp_conf != NULL) {
+        (void) conf_get_str(bp_conf, "lang", &lang);
+        (void) conf_get_i(bp_conf, "lang_pref", &lang_pref);
+    }
+
+    // Resolve "X-Plane's language" ("xp_l") to the active simulator language code
+    if (lang == NULL || lang[0] == '\0' || strcmp(lang, "xp_l") == 0) {
+        lang = acfutils_xplang2code(XPLMGetLanguage());
+    }
+
+    // When a non-English language is selected and Ground Crew Audio is not forced to English,
+    // preview only native voice pack(s) matching the selected language.
+    if (lang_pref != LANG_PREF_MATCH_ENGLISH &&
+        lang != NULL && lang[0] != '\0' && strncmp(lang, "en", 2) != 0) {
+        strlcpy(custom_dir, lang, sizeof(custom_dir));
+        preview_pool_add(pool, &pool_count, (int) ARRAY_NUM_ELEM(pool),
+                         custom_dir, filename);
+        if (strlen(lang) > 2) {
+            base_dir[0] = lang[0];
+            base_dir[1] = lang[1];
+            base_dir[2] = '\0';
+            preview_pool_add(pool, &pool_count, (int) ARRAY_NUM_ELEM(pool),
+                             base_dir, filename);
+        }
+        if (strncmp(lang, "pt", 2) == 0) {
+            preview_pool_add(pool, &pool_count, (int) ARRAY_NUM_ELEM(pool),
+                             "pt", filename);
+            preview_pool_add(pool, &pool_count, (int) ARRAY_NUM_ELEM(pool),
+                             "pt_BR", filename);
+        } else if (strncmp(lang, "zh", 2) == 0) {
+            preview_pool_add(pool, &pool_count, (int) ARRAY_NUM_ELEM(pool),
+                             "zh", filename);
+            preview_pool_add(pool, &pool_count, (int) ARRAY_NUM_ELEM(pool),
+                             "zh_CN", filename);
+        }
+    }
+
+    // Otherwise (English selected, "English at all airports", or no native pack for that UI lang),
+    // randomize across all installed English voice speakers (including regional/accented packs).
+    if (pool_count == 0) {
+        for (size_t i = 0; i < ARRAY_NUM_ELEM(kEnglishDirs); i++) {
+            preview_pool_add(pool, &pool_count, (int) ARRAY_NUM_ELEM(pool),
+                             kEnglishDirs[i], filename);
+        }
+    }
+
+    if (pool_count == 0)
+        return ("en");
+
+    int pick = (int) (crc64_rand() % (uint64_t) pool_count);
+    if (pool_count > 1 && strcmp(pool[pick], preview_last_dir) == 0) {
+        pick = (pick + 1 + (int) (crc64_rand() % (uint64_t) (pool_count - 1))) % pool_count;
+    }
+    strlcpy(preview_last_dir, pool[pick], sizeof(preview_last_dir));
+    return (pool[pick]);
+}
+
+void
+msg_preview_volume(float vol) {
+    static const message_t kPreviewMsgs[] = {
+        MSG_DRIVING_UP,
+        MSG_PLAN_START,
+        MSG_PLAN_END,
+        MSG_RDY2CONN,
+        MSG_CONNECTED,
+        MSG_DISCO,
+        MSG_OP_COMPLETE
+    };
+    const int count = (int) ARRAY_NUM_ELEM(kPreviewMsgs);
+    int pick;
+
+    if (vol <= 0.005f)
+        return;
+
+    pick = (int) (crc64_rand() % (uint64_t) count);
+    if (pick == preview_last_clip && count > 1)
+        pick = (pick + 1 + (int) (crc64_rand() % (uint64_t) (count - 1))) % count;
+    preview_last_clip = pick;
+
+    const message_t msg = kPreviewMsgs[pick];
+
+    if (inited && msgs[msg].wav != NULL) {
+        for (message_t m = 0; m < MSG_NUM_MSGS; m++) {
+            if (msgs[m].wav != NULL)
+                wav_stop(msgs[m].wav);
+        }
+        wav_set_gain(msgs[msg].wav, (double) (vol * vol));
+        (void) wav_play(msgs[msg].wav);
+        return;
+    }
+    if (preview_alc == NULL) {
+        const char *radio_dev = NULL;
+        bool_t shared_ctx = B_FALSE;
+        if (bp_conf != NULL) {
+            (void) conf_get_str(bp_conf, "radio_device", &radio_dev);
+            (void) conf_get_b(bp_conf, "shared_ctx", &shared_ctx);
+        }
+        preview_alc = openal_init(radio_dev, shared_ctx);
+        if (preview_alc == NULL)
+            return;
+    }
+    if (preview_wav != NULL) {
+        wav_stop(preview_wav);
+        wav_free(preview_wav);
+        preview_wav = NULL;
+    }
+    {
+        const char *dir_name = resolve_preview_voice_dir(msgs[msg].filename);
+        char *path = mkpathname(bp_xpdir, bp_plugindir, "data", "msgs",
+                                dir_name, msgs[msg].filename, NULL);
+        preview_wav = wav_load(path, msgs[msg].filename, preview_alc);
+        free(path);
+        if (preview_wav == NULL)
+            return;
+    }
+    wav_set_gain(preview_wav, (double) (vol * vol));
+    (void) wav_play(preview_wav);
+}
+
 void
 msg_fini(void) {
+    msg_preview_fini();
     if (!inited)
         return;
     for (message_t msg = 0; msg < MSG_NUM_MSGS; msg++) {

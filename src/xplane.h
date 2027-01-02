@@ -54,7 +54,7 @@ extern int bp_xp_ver, bp_xplm_ver;
 extern XPLMHostApplicationID bp_host_id;
 
 extern XPLMCommandRef start_pb, start_cam, conn_first, stop_pb, pause_pb;
-extern XPLMCommandRef call_emergency_tow;
+extern XPLMCommandRef call_emergency_tow, user_guide_cmd;
 extern bool_t  start_pb_plan_enable, start_pb_enable;
 
 #define BP_PLUGIN_NAME          "BetterPushback-" BP_PLUGIN_VERSION

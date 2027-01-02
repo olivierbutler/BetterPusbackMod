@@ -102,6 +102,10 @@ void cfg_cleanup(void);
 
 #ifdef    __cplusplus
 }
+
+class ImgWindowPrefs;
+ImgWindowPrefs &bp_ui_prefs();
+void bp_ui_prefs_save_if_dirty();
 #endif
 
 

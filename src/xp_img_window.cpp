@@ -186,11 +186,17 @@ XPImgWindow::~XPImgWindow() {
 
 /// Set the window mode, move the window if needed
 void XPImgWindow::SetMode(WndMode _mode) {
-	// auto-set VR mode if requested
-	if (_mode == WND_MODE_FLOAT_OR_VR)
-		_mode = IsVREnabled() ? WND_MODE_VR : WND_MODE_FLOAT;
-	else if (_mode == WND_MODE_FLOAT_CNT_VR)
-		_mode = IsVREnabled() ? WND_MODE_VR : WND_MODE_FLOAT_CENTERED;
+	// Auto-promote to VR whenever X-Plane is actively in VR so a newly opened
+	// window is never scheduled for a delayed 2D reposition callback.
+	if (IsVREnabled() &&
+		(_mode == WND_MODE_FLOAT || _mode == WND_MODE_FLOAT_CENTERED ||
+		 _mode == WND_MODE_FLOAT_OR_VR || _mode == WND_MODE_FLOAT_CNT_VR)) {
+		_mode = WND_MODE_VR;
+	} else if (_mode == WND_MODE_FLOAT_OR_VR) {
+		_mode = WND_MODE_FLOAT;
+	} else if (_mode == WND_MODE_FLOAT_CNT_VR) {
+		_mode = WND_MODE_FLOAT_CENTERED;
+	}
 
 	// Floating: Save current geometry to have a chance to get back there
 	if (GetMode() == WND_MODE_FLOAT && _mode != WND_MODE_FLOAT)
@@ -253,8 +259,14 @@ float XPImgWindow::cbChangeWndMode(float, float, int, void* inRefcon) {
 		delete& wnd;
 
 	// Has user requested a change in window mode?
-	else if (wnd.nextWinMode > WND_MODE_NONE)
-		wnd.SetMode(wnd.nextWinMode);
+	else if (wnd.nextWinMode > WND_MODE_NONE) {
+		// Never yank an active VR window back to 2D floating!
+		if (wnd.IsVREnabled() && wnd.nextWinMode == WND_MODE_FLOAT) {
+			wnd.nextWinMode = WND_MODE_NONE;
+		} else {
+			wnd.SetMode(wnd.nextWinMode);
+		}
+	}
 
 	return 0.0f;
 }
@@ -262,8 +274,9 @@ float XPImgWindow::cbChangeWndMode(float, float, int, void* inRefcon) {
 ImFont* XPImgWindow::fontChinese = nullptr;
 
 bool XPImgWindowInit() {
-	if (!ImgWindow::sFontAtlas)
-		ImgWindow::sFontAtlas = std::make_shared<ImgFontAtlas>();
+	if (ImgWindow::sFontAtlas)
+		return true;
+	ImgWindow::sFontAtlas = std::make_shared<ImgFontAtlas>();
 
 #if defined(IMGUI_VERSION_NUM) && (IMGUI_VERSION_NUM >= 19200)
 	// ImGui v1.92+ rasterizes glyphs on demand, avoiding massive upfront atlas bakes
@@ -302,6 +315,25 @@ bool XPImgWindowInit() {
 		logMsg(BP_ERROR_LOG "%s", WARN_NOT_LOADED_ICON_FONT);
 	}
 #endif
+
+#if defined(IMGWINDOW_ENABLE_STANDARD_FONTS)
+	// Load ImgWindow's 10-face Standard Typography Pack (Roboto 400/500/700/Italic/BoldItalic
+	// + RobotoMono + FontAwesome) to auto-wire ImGee font roles for ImgDocWindow & Markdown
+	// while keeping DejaVuSans (Font 0) and NotoSansCJK (Font 1) for localized plugin UI.
+	StandardFontPackConfig packCfg;
+	packCfg.baseSizePx = WND_FONT_SIZE;
+	packCfg.mergeFontAwesome = true;
+	ImgWindow::sFontAtlas->LoadStandardFonts(packCfg);
+#endif
+
+	// Desktop-pace tooltip hover delay (double the 25-cycle default; high-watermark
+	// auto-dismiss cascades after display and stays unchanged).
+	{
+		static ImGui::TimedTooltip::TooltipConfig s_tipCfg;
+		s_tipCfg = ImGui::TimedTooltip::GetConfig();
+		s_tipCfg.hover_delay_cycles = 50;
+		ImGui::TimedTooltip::SetDefaultTooltipConfig(&s_tipCfg);
+	}
 
 	return true;
 }

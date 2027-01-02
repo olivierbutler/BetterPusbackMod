@@ -61,14 +61,16 @@ else()
 endif()
 
 # Set include directories used by our code and dependencies.
-include_directories("${CMAKE_SOURCE_DIR}/")
-include_directories("${CMAKE_SOURCE_DIR}/imgui")
-include_directories("${CMAKE_SOURCE_DIR}/imgui/misc/cpp")
-include_directories("${CMAKE_SOURCE_DIR}/ImgWindow")
-include_directories("${CMAKE_SOURCE_DIR}/Font")
+include_directories("${CMAKE_CURRENT_SOURCE_DIR}/")
+include_directories("${CMAKE_CURRENT_SOURCE_DIR}/imgui")
+include_directories("${CMAKE_CURRENT_SOURCE_DIR}/imgui/misc/cpp")
+include_directories("${CMAKE_CURRENT_SOURCE_DIR}/ImgWindow")
+include_directories("${CMAKE_CURRENT_SOURCE_DIR}/Font")
 
-# Build path setup
-file(GLOB LIBACFUTILS "../../libacfutils")
+# Build path setup (allow -DLIBACFUTILS=/path/to/libacfutils override)
+if(NOT DEFINED LIBACFUTILS OR "${LIBACFUTILS}" STREQUAL "")
+	get_filename_component(LIBACFUTILS "${CMAKE_CURRENT_SOURCE_DIR}/../../libacfutils" ABSOLUTE)
+endif()
 file(GLOB GLEW_PREFIX "${LIBACFUTILS}/glew/glew-1.13.0-${PLAT_LONG}/install")
 file(GLOB OPENAL_PREFIX
     "${LIBACFUTILS}/openal-soft/openal-soft-1.21.0-${PLAT_LONG}/build/install")
@@ -161,11 +163,17 @@ include_directories(bp PUBLIC
 # Compiler flags
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wextra -Werror --std=c99 -Wno-type-limits\
     -Wno-unused-local-typedefs -fvisibility=hidden")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17 -fvisibility=hidden")
 if(APPLE)
+	include(CheckCXXCompilerFlag)
 	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -arch x86_64 -arch arm64 \
 	    -Wno-deprecated")
-	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++17 -arch x86_64 -arch arm64 \
-	    -Wno-deprecated -Wno-nontrivial-memcall")
+	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -arch x86_64 -arch arm64 \
+	    -Wno-deprecated")
+	check_cxx_compiler_flag("-Wno-nontrivial-memcall" HAS_WNO_NONTRIVIAL_MEMCALL)
+	if(HAS_WNO_NONTRIVIAL_MEMCALL)
+		set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-nontrivial-memcall")
+	endif()
 endif()
 
 # Defines
@@ -189,8 +197,9 @@ add_definitions(-DBP_PLUGIN_VERSION="${BP_PLUGIN_VERSION}")
 add_definitions(-DXPLM200=1 -DXPLM210=1 -DXPLM300=1 -DXPLM301=1 -DXPLM303=1 -DXPLM400=1 -DXPLM411=1 -DXPLM420=1)
 add_definitions(-DIMGWINDOW_USE_PANEL_GRAPHICS=1)
 add_definitions(-DIMGWINDOW_ENABLE_FONTAWESOME=1)
+add_definitions(-DIMGWINDOW_ENABLE_STANDARD_FONTS=1)
 if(APPLE)
-	add_definitions(-DAPL=1 -DIBM=0 -DLIN=0)
+	add_definitions(-DAPL=1 -DIBM=0 -DLIN=0 -DIMGUI_ENABLE_OSX_DEFAULT_CLIPBOARD_FUNCTIONS)
 elseif(WIN32)
 	add_definitions(-DAPL=0 -DIBM=1 -DLIN=0 -D_WIN32_WINNT=0x0600)
 else()
@@ -315,7 +324,7 @@ endif()
 set_target_properties(bp PROPERTIES LINKER_LANGUAGE CXX)
 
 set_target_properties(bp PROPERTIES RUNTIME_OUTPUT_DIRECTORY
-    "${CMAKE_SOURCE_DIR}/../${PLUGIN_BIN_OUTDIR}")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../${PLUGIN_BIN_OUTDIR}")
 set_target_properties(bp PROPERTIES LIBRARY_OUTPUT_DIRECTORY
-    "${CMAKE_SOURCE_DIR}/../${PLUGIN_BIN_OUTDIR}")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../${PLUGIN_BIN_OUTDIR}")
 set_target_properties(bp PROPERTIES OUTPUT_NAME "BetterPushback.xpl")
