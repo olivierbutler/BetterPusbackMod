@@ -29,4 +29,7 @@ Changes made for BetterPushback:
 - Added night illumination for the front/rear vest fabric and silver strips;
   the right wand switches to green for CLEAR, with a moving tip light in OBJ8.
 
+- Rebuilt the sleeves, arms and trousers around the existing joint pivots.
+  Added fabric shading, stitching, cuffs and workwear pockets.
+
 The original creator does not endorse BetterPushback or these modifications.

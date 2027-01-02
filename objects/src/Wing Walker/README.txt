@@ -17,8 +17,10 @@ airport-wing-walker.blend. No external model or Python packages are needed.
 
 The FBX rest skeleton supplies joint pivots and arm targets. airport_uniform.py
 retains the airport employee's bare head, earplugs, lime vest, silver bands,
-navy clothing and individual fingers. The generator cuts and caps the moving
-segments, fits rounded sleeves and exports a single OBJ8 joint hierarchy.
+navy clothing and individual fingers. The generator fits rounded shoulder,
+elbow, hip and knee profiles to the original pivots. The navy atlas region
+maps seams, folds, cuffs and pockets onto the clothing. The generator
+exports a single OBJ8 joint hierarchy.
 The hammer, original motion and extra held-pose meshes are not exported.
 The lit atlas illuminates the vest, strips and tubes, not the skin or handles.
 
@@ -45,6 +47,6 @@ STOP, STANDBY and CLEAR, followed by lowering, a right turn step sequence
 and one walking cycle (frames 160..200). The night preview displays the
 lit atlas alone. The X-Plane halo is an OBJ light, not a Blender lamp.
 
-The generated OBJ has 9,416 visible triangles, including one right tube
+The generated OBJ has 8,454 visible triangles, including one right tube
 variant. Compare two independent exports before replacing the runtime file.
 The preview and offline geometry checks do not replace simulator acceptance.
