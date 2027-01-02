@@ -21,6 +21,7 @@
 #include <errno.h>
 #include <string.h>
 
+#include <XPLMDataAccess.h>
 #include <XPLMGraphics.h>
 #include <XPLMPlanes.h>
 #include <XPLMPlugin.h>
@@ -950,7 +951,14 @@ void SettingsWindow::drawInterfaceModeToggle(const char *id) {
     pushback_interface_list.selected = pushback_interface_mode;
   }
   ImGui::PopStyleVar();
-  Tooltip(_(pushback_interface_tooltip));
+  {
+    const bool togHov = ImGui::IsItemHovered();
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(3.0f, 2.0f));
+    ImGui::TimedTooltip::TextMDProxy(ImGui::GetID("##bpb_iface_toggle_tip"),
+                                     togHov, "%s",
+                                     _(pushback_interface_tooltip));
+    ImGui::PopStyleVar();
+  }
 }
 
 ImGuiWindowFlags_ SettingsWindow::beforeBegin() {
@@ -1060,11 +1068,51 @@ void SettingsWindow::buildPreferencesContent() {
   char curAcf[512] = "";
   char curAcfPath[512] = "";
   XPLMGetNthAircraftModel(0, curAcf, curAcfPath);
-  const std::string acfTabDisplay =
-      per_aircraft_is_global
-          ? std::string(_("All aircraft (global)"))
-          : ((curAcf[0] != '\0') ? std::string(curAcf)
-                                 : std::string(_("Current aircraft")));
+  std::string acfUiFull;
+  {
+    static bool sUiNameDrChecked = false;
+    static XPLMDataRef sUiNameDr = nullptr;
+    if (!sUiNameDrChecked) {
+      sUiNameDr = XPLMFindDataRef("sim/aircraft/view/acf_ui_name");
+      sUiNameDrChecked = true;
+    }
+    if (sUiNameDr != nullptr) {
+      char buf[256] = "";
+      int n = XPLMGetDatab(sUiNameDr, buf, 0, static_cast<int>(sizeof(buf) - 1));
+      if (n > 0) {
+        if (n >= static_cast<int>(sizeof(buf))) {
+          n = static_cast<int>(sizeof(buf) - 1);
+        }
+        buf[n] = '\0';
+        const char *s = buf;
+        while (*s && std::isspace(static_cast<unsigned char>(*s))) ++s;
+        const char *e = s + std::strlen(s);
+        while (e > s && std::isspace(static_cast<unsigned char>(*(e - 1)))) --e;
+        if (e > s) {
+          acfUiFull.assign(s, static_cast<size_t>(e - s));
+        }
+      }
+    }
+    if (acfUiFull.empty() && curAcf[0] != '\0') {
+      acfUiFull = curAcf;
+    }
+  }
+  std::string acfTabDisplay;
+  if (per_aircraft_is_global) {
+    acfTabDisplay = _("All aircraft (global)");
+  } else if (!acfUiFull.empty()) {
+    acfTabDisplay = acfUiFull;
+    if (acfTabDisplay.size() > 28) {
+      size_t cut = 25;
+      while (cut > 0 &&
+             (static_cast<unsigned char>(acfTabDisplay[cut]) & 0xC0) == 0x80) {
+        --cut;
+      }
+      acfTabDisplay = acfTabDisplay.substr(0, cut) + "...";
+    }
+  } else {
+    acfTabDisplay = _("Current aircraft");
+  }
   const std::string acfTabLabel =
       std::string(ICON_FA_PLANE " ") + acfTabDisplay + "###bpb_tab_acf";
 
@@ -1332,10 +1380,14 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::SameLine(0.0f, std::round(6.0f * zoom));
         if (per_aircraft_is_global) {
           ImGui::Markdown::Text("<pill=#5c6bc0>GLOBAL (per_aircraft_is_global)</pill>");
-        } else if (curAcf[0] != '\0') {
+        } else if (!acfUiFull.empty()) {
           const std::string acfPill =
-              std::string("<pill=#2e7d32>") + curAcf + "</pill>";
+              std::string("<pill=#2e7d32>") + acfUiFull + "</pill>";
           ImGui::Markdown::Text(acfPill);
+          if (curAcf[0] != '\0' && acfUiFull != curAcf) {
+            ImGui::SameLine(0.0f, std::round(6.0f * zoom));
+            ImGui::TextDisabled("(%s)", curAcf);
+          }
         } else {
           ImGui::Markdown::Text("<pill=#607d8b>No aircraft loaded</pill>");
         }
