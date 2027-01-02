@@ -437,6 +437,12 @@ msgstr  ""
 msgid   "Towbar tug cannot plan a clear path"
 msgstr  ""
 
+msgid "Automatic Update Check"
+msgstr ""
+
+msgid "Check GitHub for new Better Pushback releases on startup or reload. Turn this off to hide the planner notice. SkunkCrafts is unaffected."
+msgstr ""
+
 msgid   "Towbar pushback stopped: shared cockpit connected"
 msgstr  ""
 

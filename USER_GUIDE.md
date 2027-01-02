@@ -227,6 +227,12 @@ Saving/reloading preferences is blocked until the operation has fully ended,
 including after Stop while the tug is still disconnecting. A reload request
 that becomes unsafe before execution is discarded, not deferred until later.
 
+In **Preferences > Miscellaneous**, **Automatic Update Check** defaults to on.
+BPB checks GitHub when the plugin starts or reloads. Turn it off and select
+**Save preferences** to clear the planner's update notice immediately and
+stop future checks. Turning it back on resumes checks at the next start or
+reload. This setting does not control SkunkCrafts Updater.
+
 Diagnostic telemetry's existing `effective_max_*_speed_mps` values describe
 longitudinal cruising limits before dynamic limits, not guaranteed actual or
 tug speeds. Slave-side values are local and do not synchronize the master's

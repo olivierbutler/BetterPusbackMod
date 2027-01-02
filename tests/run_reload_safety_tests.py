@@ -9,7 +9,7 @@ import tempfile
 
 
 def function(source, name):
-    match = re.search(r"^(?:static\s+)?(?:void|bool_t|float|const char \*|std::string|std::vector<std::string>)\s*"
+    match = re.search(r"^(?:static\s+)?(?:void|bool_t|float|char \*|const char \*|std::string|std::vector<std::string>)\s*"
                       + re.escape(name) + r"\([^)]*\)\s*\{", source, re.M)
     assert match, name
     depth = 1
@@ -44,6 +44,8 @@ assert "preferences_reload_required = B_FALSE;" in function(cfg, "bp_conf_init")
 aircraft_tab = settings.index('ImGui::BeginTabItem(_("Settings related to the current aircraft"))')
 misc_tab = settings.index('ImGui::BeginTabItem(_("Miscellaneous"))')
 assert settings.count('"##tug_model"') == 1
+assert misc_tab < settings.index('"##automatic_update_check"') < settings.index('ImGui::BeginTabItem(_("Audio settings"))')
+assert 'automatic_update_check = automatic_update_check_enabled();' in function(cfg, "SettingsWindow::LoadConfig")
 assert aircraft_tab < settings.index('"##tug_model"') < misc_tab
 assert 'RefreshTugModel();' in settings[aircraft_tab:misc_tab]
 assert 'RefreshTugModel();' in function(cfg, "SettingsWindow::LoadConfig")
@@ -60,6 +62,9 @@ with tempfile.TemporaryDirectory(prefix="bpb-reload-safety-") as temp:
         function(cfg, "bp_selected_tug_model"),
         function(cfg, "installed_tug_models"),
         function(cfg, "bp_conf_save"),
+        function(cfg, "automatic_update_check_enabled"),
+        function(cfg, "check_for_updates_on_startup"),
+        function(cfg, "getPluginUpdateStatus"),
         function(cfg, "SettingsWindow::SaveConfig"),
     ]))
     binary = temp / "reload-safety"

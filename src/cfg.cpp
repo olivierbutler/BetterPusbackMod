@@ -122,6 +122,23 @@ void set_fov_values_impl(fov_t *values);
 
 void fetchGitVersion(void);
 
+static bool_t automatic_update_check_enabled(void) {
+  bool_t enabled = B_TRUE;
+  if (bp_conf != NULL)
+    (void)conf_get_b(bp_conf, "automatic_update_check", &enabled);
+  return enabled;
+}
+
+static void check_for_updates_on_startup(void) {
+  gitHubVersion = {};
+  if (automatic_update_check_enabled())
+    fetchGitVersion();
+}
+
+const char *automatic_update_check_tooltip =
+    "Check GitHub for new Better Pushback releases on startup or reload. "
+    "Turn this off to hide the planner notice. SkunkCrafts is unaffected.";
+
 const char *ground_crew_audio_volume_tooltip =
     "Ground crew audio relative default audio volume:\n"
     "The volume can be changed here or by using the dataref:\n"
@@ -354,6 +371,7 @@ private:
   bool_t always_connect_tug_first;
   bool_t legacy_routes;
   bool_t fast_ground_handling;
+  bool automatic_update_check;
   int pushback_speed_selection;
 /* BP_TUG_SELECTION_BEGIN */
   std::string tug_model;
@@ -525,6 +543,7 @@ void SettingsWindow::LoadConfig(void) {
 
   legacy_routes = bp_legacy_routes();
   fast_ground_handling = bp_fast_ground_handling();
+  automatic_update_check = automatic_update_check_enabled();
   const double speed_factor = bp_pushback_speed_factor();
   pushback_speed_selection =
       (speed_factor == 2.0 ? 2 : (speed_factor == 1.5 ? 1 : 0));
@@ -1262,6 +1281,13 @@ void SettingsWindow::buildInterface() {
           }
         }
 
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::Text("%s", _("Automatic Update Check"));
+        Tooltip(_(automatic_update_check_tooltip));
+        ImGui::TableNextColumn();
+        (void)ImGui::Checkbox("##automatic_update_check", &automatic_update_check);
+
         if (xp11_only) {
           ImGui::TableNextRow();
           ImGui::TableNextColumn();
@@ -1398,8 +1424,14 @@ void SettingsWindow::SaveConfig(void) {
     conf_set_str(bp_conf, tug_model_key.c_str(),
         tug_model.empty() ? NULL : tug_model.c_str());
 /* BP_TUG_SELECTION_END */
-  if (!bp_conf_save())
+  const bool_t previous_update_check = automatic_update_check_enabled();
+  conf_set_b(bp_conf, "automatic_update_check", automatic_update_check);
+  if (!bp_conf_save()) {
+    conf_set_b(bp_conf, "automatic_update_check", previous_update_check);
     return;
+  }
+  if (!automatic_update_check)
+    gitHubVersion = {};
   SetVisible(B_FALSE);
   set_pref_widget_status(B_FALSE);
   if (preferences_reload_required)
@@ -1472,7 +1504,7 @@ bool_t bp_conf_init(void) {
     fdr_find(&drs.ui_scale, "sim/graphics/misc/user_interface_scale");
   }
 
-  fetchGitVersion();
+  check_for_updates_on_startup();
   return (B_TRUE);
 }
 
@@ -1857,7 +1889,6 @@ in_error:
 void fetchGitVersion(void) {
   CURL *curl_handle;
   CURLcode res;
-  gitHubVersion.new_version_available = B_FALSE;
   struct curl_memory response = {0};
 
   curl_global_init(CURL_GLOBAL_ALL);
