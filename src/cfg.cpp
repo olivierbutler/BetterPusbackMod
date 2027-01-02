@@ -1383,11 +1383,11 @@ void SettingsWindow::buildPreferencesContent() {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
         ImGui::PushFontRole(ImGui::ImFontRole::Bold);
       } else if (useTealTab) {
-        ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(0.080f, 0.235f, 0.305f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4(0.125f, 0.360f, 0.455f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_TabSelected, ImVec4(0.090f, 0.290f, 0.360f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(0.035f, 0.180f, 0.225f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4(0.065f, 0.315f, 0.385f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_TabSelected, ImVec4(0.043f, 0.239f, 0.290f, 1.0f));
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-        ImGui::PushFontRole(ImGui::ImFontRole::Monospace);
+        ImGui::PushFontRole(ImGui::ImFontRole::MonospaceMedium);
       }
       tab2 = ImGui::BeginTabItem(
           acfTabLabel.c_str(), nullptr,
@@ -1422,14 +1422,18 @@ void SettingsWindow::buildPreferencesContent() {
           ImGui::Markdown::Text(acfBadge);
           if (curAcf[0] != '\0') {
             ImGui::SameLine(0.0f, std::round(6.0f * zoom));
-            const std::string fileBadge =
-                std::string("<badge=#174a5c mono>") + curAcf + "</badge>";
-            ImGui::Markdown::Text(fileBadge);
+            static const ImVec4 kAcfFileBg(0.043f, 0.239f, 0.290f, 1.0f);  // #0b3d4a deep marine-pine
+            static const ImVec4 kAcfFileFg(1.0f, 1.0f, 1.0f, 1.0f);
+            ImGui::PushFontRole(ImGui::ImFontRole::MonospaceMedium);
+            ImGui::Badge(curAcf, kAcfFileBg, &kAcfFileFg);
+            ImGui::PopFontRole();
           }
         } else if (curAcf[0] != '\0') {
-          const std::string fileBadge =
-              std::string("<badge=#174a5c mono>") + curAcf + "</badge>";
-          ImGui::Markdown::Text(fileBadge);
+          static const ImVec4 kAcfFileBg(0.043f, 0.239f, 0.290f, 1.0f);  // #0b3d4a deep marine-pine
+          static const ImVec4 kAcfFileFg(1.0f, 1.0f, 1.0f, 1.0f);
+          ImGui::PushFontRole(ImGui::ImFontRole::MonospaceMedium);
+          ImGui::Badge(curAcf, kAcfFileBg, &kAcfFileFg);
+          ImGui::PopFontRole();
         } else {
           ImGui::Markdown::Text("<badge=#607d8b bold>No aircraft loaded</badge>");
         }
