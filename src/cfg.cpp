@@ -1069,6 +1069,7 @@ void SettingsWindow::buildPreferencesContent() {
   char curAcfPath[512] = "";
   XPLMGetNthAircraftModel(0, curAcf, curAcfPath);
   std::string acfUiFull;
+  bool acfHasUiName = false;
   {
     static bool sUiNameDrChecked = false;
     static XPLMDataRef sUiNameDr = nullptr;
@@ -1089,7 +1090,16 @@ void SettingsWindow::buildPreferencesContent() {
         const char *e = s + std::strlen(s);
         while (e > s && std::isspace(static_cast<unsigned char>(*(e - 1)))) --e;
         if (e > s) {
-          acfUiFull.assign(s, static_cast<size_t>(e - s));
+          std::string cand(s, static_cast<size_t>(e - s));
+          std::string lower = cand;
+          for (char &ch : lower) {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+          }
+          if (lower != "none" && lower != "n/a" && lower != "unknown" &&
+              lower != "untitled") {
+            acfUiFull = std::move(cand);
+            acfHasUiName = true;
+          }
         }
       }
     }
@@ -1358,10 +1368,35 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::EndTabItem();
     }
 
-    // Tab 2: Current aircraft settings (shows loaded .acf filename directly in the tab header)
-    bool tab2 = ImGui::BeginTabItem(
-        acfTabLabel.c_str(), nullptr,
-        (requestedTab == 1) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None);
+    // Tab 2: Current aircraft settings
+    // Color language: green (#2e7d32) Bold = human-readable UI name (acf_ui_name);
+    // dark blue-teal (#174a5c) Monospace = .acf filename fallback.
+    bool tab2 = false;
+    {
+      const bool useGreenTab = !per_aircraft_is_global && acfHasUiName;
+      const bool useTealTab =
+          !per_aircraft_is_global && !acfHasUiName && (curAcf[0] != '\0');
+      if (useGreenTab) {
+        ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(0.140f, 0.355f, 0.155f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4(0.224f, 0.580f, 0.243f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_TabSelected, ImVec4(0.180f, 0.490f, 0.196f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+        ImGui::PushFontRole(ImGui::ImFontRole::Bold);
+      } else if (useTealTab) {
+        ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(0.080f, 0.235f, 0.305f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4(0.125f, 0.360f, 0.455f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_TabSelected, ImVec4(0.090f, 0.290f, 0.360f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+        ImGui::PushFontRole(ImGui::ImFontRole::Monospace);
+      }
+      tab2 = ImGui::BeginTabItem(
+          acfTabLabel.c_str(), nullptr,
+          (requestedTab == 1) ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None);
+      if (useGreenTab || useTealTab) {
+        ImGui::PopFontRole();
+        ImGui::PopStyleColor(4);
+      }
+    }
     ImGui::AttachItemCursor(ImGuiMouseCursor_Hand);
     Tooltip(_("Per-aircraft pushback behavior: auto-disconnect, parking brake check, doors/GPU/ASU check, and plugin exclusions."));
     if (tab2) {
@@ -1372,29 +1407,32 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::BeginChild("FixedHeightArea2", ImVec2(0, tabChildHeight), true);
       ImGui::SetWindowFontScale(zoom);
 
-      // Show the active aircraft scope clearly at the top of Tab 2.
+      // Show the active aircraft scope clearly at the top of Tab 2:
+      // green bold badge = UI aircraft name; dark blue-teal monospace badge = .acf filename.
       {
         ImGui::PushFontRole(ImGui::ImFontRole::Bold);
         ImGui::TextUnformatted(_("Applies to:"));
         ImGui::PopFontRole();
         ImGui::SameLine(0.0f, std::round(6.0f * zoom));
-        ImGui::PushFontRole(ImGui::ImFontRole::Bold);
         if (per_aircraft_is_global) {
-          ImGui::Markdown::Text("<badge=#5c6bc0>GLOBAL (per_aircraft_is_global)</badge>");
-        } else if (!acfUiFull.empty()) {
+          ImGui::Markdown::Text("<badge=#5c6bc0 bold>GLOBAL (per_aircraft_is_global)</badge>");
+        } else if (acfHasUiName) {
           const std::string acfBadge =
-              std::string("<badge=#2e7d32>") + acfUiFull + "</badge>";
+              std::string("<badge=#2e7d32 bold>") + acfUiFull + "</badge>";
           ImGui::Markdown::Text(acfBadge);
-          if (curAcf[0] != '\0' && acfUiFull != curAcf) {
-            ImGui::PopFontRole();
+          if (curAcf[0] != '\0') {
             ImGui::SameLine(0.0f, std::round(6.0f * zoom));
-            ImGui::TextDisabled("(%s)", curAcf);
-            ImGui::PushFontRole(ImGui::ImFontRole::Bold);
+            const std::string fileBadge =
+                std::string("<badge=#174a5c mono>") + curAcf + "</badge>";
+            ImGui::Markdown::Text(fileBadge);
           }
+        } else if (curAcf[0] != '\0') {
+          const std::string fileBadge =
+              std::string("<badge=#174a5c mono>") + curAcf + "</badge>";
+          ImGui::Markdown::Text(fileBadge);
         } else {
-          ImGui::Markdown::Text("<badge=#607d8b>No aircraft loaded</badge>");
+          ImGui::Markdown::Text("<badge=#607d8b bold>No aircraft loaded</badge>");
         }
-        ImGui::PopFontRole();
       }
       ImGui::Separator();
       ImGui::Dummy(ImVec2(0.0f, std::round(2.0f * zoom)));
@@ -1402,9 +1440,11 @@ void SettingsWindow::buildPreferencesContent() {
       ImGui::PushStyleVar(ImGuiStyleVar_CellPadding,
                           ImVec2(std::round(16.0f * zoom), baseStyle.CellPadding.y));
       if (ImGui::BeginTable("##bpb_tab2_cols", 2,
-                            ImGuiTableFlags_SizingStretchSame |
+                            ImGuiTableFlags_SizingStretchProp |
                                 ImGuiTableFlags_BordersInnerV,
                             ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
+        ImGui::TableSetupColumn("Behavior", ImGuiTableColumnFlags_WidthStretch, 0.42f);
+        ImGui::TableSetupColumn("Checks", ImGuiTableColumnFlags_WidthStretch, 0.58f);
         ImGui::TableNextRow();
 
         // Left Column: Per-aircraft switches
