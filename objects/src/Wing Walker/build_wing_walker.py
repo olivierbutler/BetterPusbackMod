@@ -8,8 +8,8 @@ from mathutils import Matrix, Vector
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from airport_uniform import (create_airport_atlas, dress_worker,
-                             hearing_protection, swatch_uv, assign_swatch,
-                             bare_head, bare_arms, grip_hand)
+                             autogate_upper_body, swatch_uv, assign_swatch,
+                             fit_uniform, grip_hand, shaped_segment)
 
 SCALE = .94
 BASIS = Matrix(((-1, 0, 0), (0, 0, 1), (0, 1, 0)))
@@ -201,8 +201,6 @@ atlas = create_airport_atlas(source_image,
     os.path.join(output_dir, "wing_walker.png"),
     os.path.join(output_dir, "wing_walker_lit.png"))
 uniform_material = dress_worker(worker, atlas)
-earplugs = [*hearing_protection(uniform_material),bare_head(uniform_material)]
-arms = bare_arms(worker, armature, uniform_material)
 
 scene = bpy.context.scene
 scene.render.engine = "BLENDER_WORKBENCH"
@@ -281,7 +279,6 @@ torso.rotate("gesture", AXES[0], [(0, 0), (.5, -.012), (1, 0),
                                   (3.5, 0), (4, 0)])
 head = torso.child("Head", bone("Head"))
 head.rotate("gaze", -AXES[2], [(d, math.radians(d)) for d in (-35, 0, 35)])
-head.meshes.extend(earplugs)
 legs, hands = {}, {}
 for side, sign in SIDES:
     thigh = pelvis.child(side + " Thigh", bone(side + "_Thigh"))
@@ -343,7 +340,7 @@ def rest_mesh(obj):
 
 
 def split_worker():
-    # Keep the face and shoes intact; simplify the dense folds in the cloth.
+    # Retain the original shoe geometry and foot cuts.
     worker.modifiers.clear()
     worker.shape_key_clear()
     cloth = worker.vertex_groups.new(name="Cloth")
@@ -356,42 +353,22 @@ def split_worker():
     bpy.context.view_layer.objects.active = worker
     bpy.ops.object.modifier_apply(modifier=simplify.name)
     body = rest_mesh(worker)
-    hip = .91
-    neck = 1.70
-    sleeve = .215
-    segment(body, head, [(2, neck, -1, .015)], "skin")
-    segment(body, torso, [(2, 1.065, -1, 0), (2, neck, 1, .015),
-                          (0, sleeve, 1, .025), (0, -sleeve, -1, .025)])
-    segment(body, pelvis, [(2, 1.065, 1, 0), (2, hip, -1, .04)])
-    for (side, sign), arm in zip(SIDES, arms):
+    autogate_upper_body(torso, head, uniform_material)
+    pelvis.meshes.append(shaped_segment(
+        "Waistband and seat", pelvis.pivot, -AXES[2], AXES[0], [
+            (-.042, .167, .118), (-.035, .172, .122), (.004, .177, .127),
+            (.058, .190, .126), (.109, .172, .107), (.156, .125, .072),
+            (.182, .084, .050), (.192, .040, .028)], uniform_material, "navy", "seat"))
+    for side, sign in SIDES:
         thigh, calf, foot, toe = legs[side]
-        knee, ankle, ball = calf.pivot.z, foot.pivot.z, toe.pivot.y
+        ankle, ball = foot.pivot.z, toe.pivot.y
         half = (0, 0, -sign, 0)
-        segment(body, thigh, [(2, hip, 1, .085), half, (2, knee, -1, .065)])
-        segment(body, calf, [(2, knee, 1, .065), (2, ankle, -1, .035), half])
         segment(body, foot, [(2, ankle, 1, .035), (1, ball, -1, .012), half])
         segment(body, toe, [(2, ankle, 1, .035), (1, ball, 1, .012), half])
         upper, lower, _ = hands[side]
-        # A rounded sleeve root covers the shoulder in the raised pose,
-        # without rotating any vest fabric into the armpit.
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10,
-                                             location=upper.pivot)
-        shoulder = bpy.context.object
-        shoulder.scale = (.088, .098, .093)
-        assign_swatch(shoulder, "navy", uniform_material)
-        upper.meshes.append(shoulder)
-        cuff = cylinder_between(side + " Sleeve", upper.pivot,
-                                upper.pivot + sign * AXES[0] * .209,
-                                .085, (.1, .1, .1))
-        assign_swatch(cuff, "navy", uniform_material)
-        upper.meshes.append(cuff)
-        bare = rest_mesh(arm)
-        elbow = lower.pivot.x
-        segment(bare, upper, [(0, elbow, sign, .047)], "skin")
-        segment(bare, lower, [(0, elbow, -sign, .047)], "skin")
-        bare.free()
+        fit_uniform(side, sign, upper, lower, thigh, calf, uniform_material)
     body.free()
-    for obj in [worker, armature, *arms]:
+    for obj in [worker, armature]:
         bpy.data.objects.remove(obj, do_unlink=True)
 
 def arm_keys(side, sign):

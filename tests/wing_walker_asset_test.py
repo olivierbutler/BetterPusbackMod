@@ -239,6 +239,8 @@ def main():
         encoding="utf-8")
     assert "Jungle Jim" in attribution
     assert "creativecommons.org/licenses/by/4.0" in attribution
+    assert "Jonathan Harris" in attribution and "AutoGate" in attribution
+    assert "creativecommons.org/licenses/by/3.0" in attribution
     assert "Changes made for BetterPushback" in attribution
 
     header = (REPO / "src" / "wing_walker.h").read_text(encoding="utf-8")

@@ -1,8 +1,5 @@
-"""Airport uniform, fitted bare forearms and hearing protection for the source rig.
-
-Preserves Jungle Jim's face, body and skinning. All new uniform
-graphics are authored here; no downloaded clothing textures are required.
-"""
+"""Fitted airport uniform, articulated hands and AutoGate upper body."""
+from pathlib import Path
 import math
 import bpy
 import bmesh
@@ -11,7 +8,7 @@ from mathutils import Vector
 
 PALETTE = {
     "navy": (0.115, 0.155, 0.215),
-    "skin": (0.30, 0.22, 0.175),
+    "skin": (0.73, 0.48, 0.35),
     "hair": (0.09, 0.061, 0.044),
     "black": (0.045, 0.050, 0.055),
     "silver": (0.73, 0.77, 0.79),
@@ -23,70 +20,44 @@ PALETTE = {
 
 def swatch_uv(name):
     n = list(PALETTE).index(name)
+    if name == "navy":
+        return (0.78125, 0.485)
     return (0.78125 + (n % 4) * 0.0625,
             0.25 + (n // 4) * 0.5)
+
+
+AUTOGATE = Path(__file__).with_name("autogate")
+
+
+def autogate_texture(name):
+    image = bpy.data.images.load(str(AUTOGATE / name))
+    if tuple(image.size) != (512, 512):
+        raise ValueError("Expected the original AutoGate 512 x 512 atlas")
+    data = np.empty((512, 512, 4), dtype=np.float32)
+    image.pixels.foreach_get(data.ravel())
+    bpy.data.images.remove(image)
+    # Double the rows to preserve the original V coordinates in the 2:1 atlas.
+    return np.repeat(data[:, :, :3], 2, axis=0)
 
 
 def create_airport_atlas(source, diffuse_path, lit_path):
     if tuple(source.size) != (1024,1024):
         raise ValueError('The source diffuse texture must be 1024 x 1024')
-    # Left half retains the original UV atlas for face, hands and shoes.
-    # Middle quarter is a spatially mapped vest; right quarter is a palette.
+    # Keep the shoe UVs and BPB swatches in place. AutoGate fills the middle.
     pixels = np.zeros((1024, 2048, 4), dtype=np.float32)
     pixels[:, :, 3] = 1
     original = np.empty(1024 * 1024 * 4, dtype=np.float32)
     source.pixels.foreach_get(original)
     pixels[:, :1024] = original.reshape(1024, 1024, 4)
-    yy, xx = np.mgrid[0:1024, 0:256]
-    x = (xx / 255 - 0.5) * 0.60
-    z = 1.06 + yy / 1023 * 0.68
-    fabric = 0.97 + 0.018 * np.sin(xx * 2.8) * np.sin(yy * 2.1)
-    vest = np.zeros((1024, 256, 3), dtype=np.float32)
-    vest[:] = (0.77, 0.92, 0.065)
-    # Two waist bands plus shoulder strips, repeated on front and rear.
-    stripes = ((abs(x) > .084) & (abs(x) < .130) & (z > 1.29))
-    stripes |= ((z > 1.20) & (z < 1.247)) | ((z > 1.355) & (z < 1.402))
-    stripe_border = ((abs(x) > .079) & (abs(x) < .135) & (z > 1.287))
-    stripe_border |= ((z > 1.195) & (z < 1.252)) | ((z > 1.350) & (z < 1.407))
-    vest[stripe_border] = (.23, .27, .22)
-    vest[stripes] = PALETTE['silver']
-    rear=vest.copy()
-    rear[(z < 1.088)|(z > 1.67)]=PALETTE['navy']
-    # Open V above the zipper, binding, hem and subtle lower pocket seams.
-    neckline = z > 1.535 + np.minimum(abs(x), .16) * 1.10
-    vest[neckline] = PALETTE['navy']
-    vest[(abs(x) < .012) & ~neckline] = (.055, .068, .070)
-    vest[(abs(x) < .003) & ~neckline] = (.40, .43, .40)
-    vest[z < 1.088] = PALETTE['navy']
-    pockets = (abs(x) > .042) & (abs(x) < .145) & (z > 1.130) & (z < 1.136)
-    vest[pockets] = (.30, .37, .07)
-    # Small neutral ID badge with legible-at-close-range graphic lines.
-    badge = (x > .037) & (x < .080) & (z > 1.438) & (z < 1.500)
-    vest[badge] = (.83, .85, .82)
-    vest[badge & (z > 1.480)] = (.06, .15, .25)
-    for row in (1.453, 1.463, 1.473):
-        vest[badge & (x > .044) & (x < .073) & (abs(z-row) < .001)] = (.20, .25, .28)
-    pixels[:, 1024:1280, :3] = vest * fabric[:, :, None]
-    pixels[:, 1280:1536, :3] = rear * fabric[:, :, None]
+    pixels[:, 1024:1536, :3] = autogate_texture("Marshaller.dds")
     for i, color in enumerate(PALETTE.values()):
         row, col = i // 4, i % 4
         pixels[row*512:(row+1)*512, 1536+col*128:1536+(col+1)*128, :3] = color
-    # A separate forehead patch, away from the centre sampled by the arms.
-    pixels[350:490,1664:1792,:3] = (.235,.170,.130)
-    rng=np.random.default_rng(714)
-    hair_noise=rng.uniform(.78,1.23,(512,128,1))
-    pixels[:512,1792:1920,:3] *= hair_noise
+    paint_navy_cloth(pixels)
     lit = np.zeros_like(pixels)
     lit[:, :, 3] = 1
-    # Low yellow-green visibility on the vest fabric, brighter silver strips.
-    # Match the final front/rear artwork so the neckline, zip and ID stay dark.
-    for uniform, start in ((vest,1024),(rear,1280)):
-        night=np.zeros_like(uniform)
-        fabric_mask=np.all(np.isclose(uniform,(.77,.92,.065)),axis=2)
-        strip_mask=np.all(np.isclose(uniform,PALETTE['silver']),axis=2)
-        night[fabric_mask]=(.085,.105,.006)
-        night[strip_mask]=(.36,.39,.37)
-        lit[:,start:start+256,:3]=night* fabric[:,:,None]
+    # Only the jacket uses the night map. Keep the face and headset dark.
+    lit[:512, 1024:1536, :3] = autogate_texture("Marshaller_LIT.dds")[:512]
     n = list(PALETTE).index('green')
     row, col = n // 4, n % 4
     lit[row*512:(row+1)*512, 1536+col*128:1536+(col+1)*128, :3] = PALETTE['green']
@@ -102,6 +73,43 @@ def create_airport_atlas(source, diffuse_path, lit_path):
         if name == 'airport_uniform':
             atlas = image
     return atlas
+
+
+# Leave a plain navy patch and pad each cloth region for filtering.
+CLOTH = {"trousers": (4, 256), "sleeve": (268, 356), "seat": (368, 476)}
+
+
+def paint_navy_cloth(pixels):
+    rng = np.random.default_rng(42)
+    for name, (bottom, top) in CLOTH.items():
+        y, x = np.mgrid[0:top-bottom, 0:128]
+        u, v = x / 128, y / (top - bottom - 1)
+        shade = 1 + .04 * rng.standard_normal(x.shape)
+        shade += .06 * np.sin(2 * math.pi * (3 * u + .35 * v))
+        shade += .025 * np.cos(2 * math.pi * (9 * u - 1.2 * v))
+        if name == "trousers":
+            # Side seams, pressed front crease and a workwear pocket.
+            shade -= .16 * np.exp(-((u - .25) / .025)**2)
+            shade += .24 * np.exp(-((u - .50) / .025)**2)
+            shade[(x == 32) | (x == 96)] *= .52
+            shade[((x == 34) | (x == 94)) & (y % 5 < 3)] *= 1.42
+            pocket = (x > 14) & (x < 49) & (v > .67) & (v < .81)
+            shade[pocket] *= .91
+            shade[pocket & (v > .785)] *= 1.21
+            shade[pocket & ((x == 15) | (x == 48) | (y == 170))] *= .64
+            shade *= 1 - .15 * np.exp(-((v - .49 + .012 * np.sin(8 * math.pi * u)) / .018)**2)
+            shade[y < 5] *= .75
+        elif name == "sleeve":
+            shade[y < 6] *= .73
+            shade[(y == 7) & (x % 4 < 3)] *= 1.42
+        else:
+            shade[v > .80] *= .73
+            shade[(y == 85) & (x % 4 < 3)] *= 1.42
+            shade[(x == 64) | (x == 0)] *= .64
+        cloth = shade[:, :, None] * np.array(PALETTE["navy"])
+        pixels[bottom:top, 1536:1664, :3] = cloth
+        pixels[bottom-3:bottom, 1536:1664, :3] = cloth[0]
+        pixels[top:top+3, 1536:1664, :3] = cloth[-1]
 
 
 def atlas_material(atlas):
@@ -190,18 +198,11 @@ def dress_worker(worker, atlas):
             region = 'navy'
         elif z < .105:
             region = 'navy' if construction_orange else 'original'
-        elif z < 1.065:
-            region = 'navy'
         else:
-            region = 'vest'
+            region = 'navy'
         for loop_index in face.loop_indices:
             if region == 'original':
                 uv.data[loop_index].uv.x *= .5
-            elif region == 'vest':
-                co = rest[mesh.loops[loop_index].vertex_index]/100
-                base=.5 if y < .04 else .625
-                uv.data[loop_index].uv = (base + min(.997, max(.003,co.x/.6+.5))*.125,
-                    min(.997,max(.003,(co.z-1.06)/.68)))
             else:
                 uv.data[loop_index].uv = swatch_uv(region)
         face.material_index = 0
@@ -227,65 +228,173 @@ def make_mesh(name, vertices, faces, material, swatch):
     return obj
 
 
-def bare_head(material):
-    """New scalp geometry: no portion of the original hard hat is reused."""
-    vertices=[];faces=[];segments=20
-    rings=[(1.840,.089,.111),(1.853,.090,.112),(1.873,.090,.111),
-           (1.886,.087,.106),(1.910,.075,.090),(1.930,.052,.062),
-           (1.941,.025,.029)]
-    for row,(z,rx,ry) in enumerate(rings):
-        for i in range(segments):
-            a=2*math.pi*i/segments
-            hairline=1.847 + .026*max(0,-math.sin(a))**3
-            height=(1.840+(hairline-1.840)*.45) if row==1 else hairline if row==2 else z
-            vertices.append((rx*math.cos(a),.008+ry*math.sin(a),height))
-    for row in range(len(rings)-1):
-        for i in range(segments):
-            a=row*segments+i;b=row*segments+(i+1)%segments
-            faces.append((a,b,b+segments,a+segments))
-    vertices.append((0,.008,1.946))
-    for i in range(segments):
-        faces.append(((len(rings)-1)*segments+i,
-                      (len(rings)-1)*segments+(i+1)%segments,len(vertices)-1))
-    obj=make_mesh('Bare head with short cropped hair',vertices,faces,material,'hair')
-    uv=obj.data.uv_layers.active
+def autogate_upper_body(torso, head, material):
+    """Fit the fixed AutoGate body to the BPB rig. Do not import its poses."""
+    lines = (AUTOGATE / "Marshaller.obj").read_text().splitlines()
+    vertices = [tuple(map(float, line.split()[1:])) for line in lines
+                if line.startswith("VT")]
+    indices = [int(i) for line in lines if line.startswith("IDX")
+               for i in line.split()[1:]]
+    # The first draw range is the fixed body. Later ranges contain the arms.
+    draw = next(line.split() for line in lines if line.startswith("TRIS"))
+    if draw != ["TRIS", "0", "14589"]:
+        raise ValueError("Unexpected AutoGate body range")
+    faces = [indices[i:i+3] for i in range(0, 14589, 3)]
+
+    # Keep whole connected pieces, including the neck below the collar.
+    # Split by index rather than welding across the atlas seams.
+    parts = {}
+    for face in faces:
+        part = set(face).union(*(parts[i] for i in face if i in parts))
+        for i in part:
+            parts[i] = part
+    regions = {}
+    for i, part in parts.items():
+        if i != min(part):
+            continue
+        heights = [vertices[i][1] for i in part]
+        if min(heights) < 1.065:
+            continue
+        if max(heights) > 1.835:
+            # The headband consists of two coincident, opposite surfaces.
+            # Keep the outer one and give it a closed rim below.
+            if vertices[max(part, key=lambda j: vertices[j][1])][4] < 0:
+                continue
+            name = "AutoGate headband"
+        elif max(heights) > 1.68:
+            name = "AutoGate head and headset"
+        else:
+            name = "AutoGate jacket"
+        regions.update(dict.fromkeys(part, name))
+    groups = {name: [] for name in sorted(set(regions.values()))}
+    for face in faces:
+        if face[0] in regions:
+            groups[regions[face[0]]].append(face)
+
+    for name, triangles in groups.items():
+        is_head = name != "AutoGate jacket"
+        joint = head if is_head else torso
+        is_band = name == "AutoGate headband"
+        ids = sorted({i for face in triangles for i in face})
+        remap = {i: n for n, i in enumerate(ids)}
+        coords, normals, uvs = [], [], []
+        # Align the neck to the gaze pivot and the jacket hem to the waistband.
+        scale = 1.07 if is_head else (head.pivot.z - 1.065) / (1.61 - 1.065)
+        width = 1.0 if is_head else 1.06
+        depth = head.pivot.y + .018 if is_head else .04
+        for i in ids:
+            x, h, z, nx, nh, nz, u, v = vertices[i]
+            if is_band:
+                x *= 1.10
+                h -= .014
+                z -= .009
+                nx /= 1.10
+            coords.append((-x * width, depth - z, head.pivot.z + (h - 1.61) * scale))
+            normals.append(Vector((-nx / width, -nz, nh / scale)).normalized())
+            uvs.append((.5 + .25 * u, v))
+
+        # (-X, -Z, Y) already reverses handedness. Keep the source index order
+        # here; the OBJ8 writer reverses it once on export.
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(coords, [], [[remap[i] for i in face] for face in triangles])
+        mesh.update()
+        mesh.materials.append(material)
+        uv = mesh.uv_layers.new(name="UVMap")
+        for loop in mesh.loops:
+            uv.data[loop.index].uv = uvs[loop.vertex_index]
+        for face in mesh.polygons:
+            face.use_smooth = True
+        mesh.normals_split_custom_set_from_vertices(normals)
+        obj = bpy.data.objects.new(name, mesh)
+        bpy.context.collection.objects.link(obj)
+        if is_band:
+            rim = obj.modifiers.new("Headband thickness", "SOLIDIFY")
+            rim.thickness = .004
+            rim.offset = 1
+            rim.use_rim = True
+        joint.meshes.append(obj)
+
+
+def shaped_segment(name, origin, axis, radial, rings, material, swatch,
+                   cloth=None, height=None, side=1):
+    """Build a smooth garment or limb around a rest-pose joint axis.
+
+    Each ring gives axial distance and two radii, in metres. Rounded
+    ends overlap the adjacent rigid piece without a visible cut face.
+    """
+    sides = 16
+    across = axis.cross(radial)
+    vertices, faces = [], []
+    for distance, width, depth in rings:
+        center = origin + distance * axis
+        for i in range(sides):
+            angle = 2 * math.pi * i / sides
+            vertices.append(center + width * math.cos(angle) * radial +
+                            depth * math.sin(angle) * across)
+    for row in range(len(rings) - 1):
+        for i in range(sides):
+            a = row * sides + i
+            b = row * sides + (i + 1) % sides
+            faces.append((a, b, b + sides, a + sides))
+    faces.append(tuple(reversed(range(sides))))
+    faces.append(tuple(range(len(vertices) - sides, len(vertices))))
+    obj = make_mesh(name, vertices, faces, material, swatch)
+    uv = obj.data.uv_layers.active
     for face in obj.data.polygons:
-        for loop in face.loop_indices:
-            co=obj.data.vertices[obj.data.loops[loop].vertex_index].co
-            if face.index < 2*segments:
-                uv.data[loop].uv=(.84375,.410)
-            else:
-                uv.data[loop].uv=(.877+(.5+co.x/.19)*.056,
-                                  .02+(co.z-1.84)/.11*.44)
+        if len(face.vertices) != 4:
+            face.use_smooth = False
+        elif cloth:
+            bottom, top = CLOTH[cloth]
+            start, end = height or (rings[0][0], rings[-1][0])
+            # Pick the same half of the atlas for the outside of either leg.
+            columns = [((i % sides) * side + sides // 4) % sides for i in face.vertices]
+            if max(columns) == sides - 1:
+                columns = [sides if col == 0 else col for col in columns]
+            for loop, col in zip(face.loop_indices, columns):
+                row = obj.data.loops[loop].vertex_index // sides
+                v = min(1, max(0, (end - rings[row][0]) / (end - start)))
+                uv.data[loop].uv = ((1538 + 123 * col / sides) / 2048,
+                                    (bottom + 1 + (top - bottom - 3) * v) / 1024)
     return obj
 
 
-def bare_arms(worker, armature, material):
-    objects=[];segments=12
-    sections=[(38,6.3,6.6),(40.5,6.8,7.0),(43.5,6.8,7.0),(47,6.0,6.3),(51.3,5.1,5.3),
-              (54.0,5.5,5.7),(58.0,5.6,5.9),(63,4.9,5.2),(68,4.1,4.4),
-              (73,3.3,3.7),(77,2.8,3.1)]
-    for side,sign in [('L',1),('R',-1)]:
-        vertices=[];faces=[]
-        for x,ry,rz in sections:
-            for i in range(segments):
-                a=2*math.pi*i/segments
-                vertices.append((sign*x,6.4+ry*math.cos(a),161.5+rz*math.sin(a)))
-        for row in range(len(sections)-1):
-            for i in range(segments):
-                a=row*segments+i;b=row*segments+(i+1)%segments
-                faces.append((a,b,b+segments,a+segments))
-        obj=make_mesh(f'{side} full bare arm and wrist',vertices,faces,material,'skin')
-        obj.matrix_world=worker.matrix_world.copy()
-        upper=obj.vertex_groups.new(name=f'CC_Base_{side}_Upperarm')
-        lower=obj.vertex_groups.new(name=f'CC_Base_{side}_Forearm')
-        for row,(x,_,_) in enumerate(sections):
-            t=max(0,min(1,(x-48.5)/5.5));ids=list(range(row*segments,(row+1)*segments))
-            if t<1:upper.add(ids,1-t,'REPLACE')
-            if t>0:lower.add(ids,t,'REPLACE')
-        mod=obj.modifiers.new('Armature','ARMATURE');mod.object=armature
-        objects.append(obj)
-    return objects
+def fit_uniform(side, sign, upper, lower, thigh, calf, material):
+    arm_axis = Vector((sign, 0, 0))
+    down = Vector((0, 0, -1))
+    fore = Vector((0, -1, 0))
+    lateral = Vector((sign, 0, 0))
+
+    def piece(joint, name, axis, radial, rings, swatch="navy", cloth=None, height=None):
+        joint.meshes.append(shaped_segment(side + " " + name, joint.pivot,
+                                           axis, radial, rings, material, swatch,
+                                           cloth, height, sign))
+
+    # A single shoulder and sleeve, with a folded hem over the upper arm.
+    piece(upper, "Sleeve", arm_axis, fore, [
+        (-.069, .037, .043), (-.044, .074, .076), (-.012, .091, .088),
+        (.032, .089, .087), (.092, .081, .080), (.156, .076, .075),
+        (.183, .073, .072), (.188, .074, .073), (.196, .072, .071),
+        (.197, .061, .060)], cloth="sleeve")
+    piece(upper, "Upper arm", arm_axis, fore, [
+        (.145, .045, .046), (.184, .062, .063), (.218, .059, .060),
+        (.264, .053, .055), (.301, .050, .052), (.323, .044, .045),
+        (.343, .025, .026)], "skin")
+    piece(lower, "Forearm", arm_axis, fore, [
+        (-.037, .028, .030), (-.021, .046, .047), (.006, .052, .053),
+        (.053, .055, .056), (.099, .050, .051), (.156, .041, .043),
+        (.214, .033, .035), (.256, .029, .031), (.277, .026, .027)], "skin")
+
+    # The leg profiles follow the existing hip, knee and ankle pivots.
+    piece(thigh, "Trouser thigh", down, lateral, [
+        (-.053, .052, .072), (-.022, .079, .102), (.019, .094, .117),
+        (.089, .103, .121), (.175, .104, .113), (.270, .096, .103),
+        (.389, .086, .094), (.448, .086, .090), (.484, .085, .088),
+        (.523, .074, .078), (.549, .049, .053)], cloth="trousers", height=(0, .98))
+    piece(calf, "Trouser shin", down, lateral, [
+        (-.058, .053, .057), (-.034, .075, .079), (.005, .084, .088),
+        (.049, .086, .091), (.126, .087, .094), (.219, .080, .086),
+        (.324, .071, .075), (.405, .067, .071), (.441, .069, .074),
+        (.471, .069, .074), (.488, .064, .068)], cloth="trousers", height=(-.487, .493))
 
 
 def grip_hand(side, wrist, forearm_direction, wand_direction, material):
@@ -344,23 +453,3 @@ def grip_hand(side, wrist, forearm_direction, wand_direction, material):
     tip=bpy.context.object;tip.name=f'{side} thumb tip'
     assign_swatch(tip,'skin',material);objects.append(tip)
     return objects, handle_centre
-
-
-def hearing_protection(material):
-    result = []
-    for side in (-1,1):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=6,
-            location=(side*.100,-.008,1.804), scale=(.010,.009,.009))
-        obj=bpy.context.object; obj.name=f'Foam earplug {side}'
-        assign_swatch(obj,'plug',material); result.append(obj)
-    # Cord stays behind the neck with a short visible drop below each ear.
-    points=[(-.104,-.006,1.801),(-.106,.020,1.755),(-.084,.080,1.715),
-            (0,.106,1.704),(.084,.080,1.715),(.106,.020,1.755),(.104,-.006,1.801)]
-    for i,(a,b) in enumerate(zip(points,points[1:])):
-        delta=Vector(b)-Vector(a)
-        bpy.ops.mesh.primitive_cylinder_add(vertices=6,radius=.0022,depth=delta.length,
-            location=(Vector(a)+Vector(b))*.5)
-        obj=bpy.context.object;obj.name=f'Earplug cord {i}'
-        obj.rotation_euler=delta.to_track_quat('Z','Y').to_euler()
-        assign_swatch(obj,'navy',material);result.append(obj)
-    return result
