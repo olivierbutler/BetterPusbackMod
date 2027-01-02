@@ -2,6 +2,7 @@
 """Standalone B2 disk/input-plan regression runner; all fixture writes are temporary."""
 import argparse
 from contextlib import contextmanager
+import errno
 import os
 from pathlib import Path
 import re
@@ -59,8 +60,6 @@ def checksum(data):
 
 
 def windows_cache_access_tests(exe, base):
-    subprocess.run([str(exe), "owner-errors"], check=True, timeout=30)
-
     def transaction(root, operation, target=""):
         proc = subprocess.run([str(exe), "cache-files", operation, target],
                               input=root.as_posix() + "\n", text=True, encoding="utf-8",
@@ -102,7 +101,7 @@ def windows_cache_access_tests(exe, base):
     private = root / "Output/caches/BetterPushbackAirports.v2.cache"
     for path in (private, private / "writer.lock", private / "catalog.bpb"):
         with deny_read_control(path):
-            transaction(root, "reject", path.relative_to(root).as_posix())
+            transaction(root, "reload", path.relative_to(root).as_posix())
         transaction(root, "reload")
     root = base / "XP junction"
     output = root / "Output"
@@ -116,7 +115,7 @@ def windows_cache_access_tests(exe, base):
         assert not any(destination.iterdir())
     finally:
         (output / "caches").rmdir()
-    print("Windows cache root identity, owner diagnostics, READ_CONTROL and junction fixtures passed")
+    print("Windows cache root identity, denied READ_CONTROL and junction fixtures passed")
 
 
 def run_tests(exe, base):
@@ -202,14 +201,25 @@ def run_tests(exe, base):
         assert p.returncode == code, (out, err, p.returncode)
         return out
 
-    # Test the real UID boundary on a disposable filesystem when privileged.
+    # Test differing UIDs on a disposable filesystem when privileged.
     # The driver also exercises the policy without chown on unprivileged hosts.
     if os.name == "posix" and os.geteuid() == 0:
         for parent in (root / "Output", own.parent):
             parent.chmod(0o755)
             os.chown(parent, 12345, -1)
             assert parent.stat().st_uid != os.geteuid()
-    out = invoke()
+    if os.name == "posix":
+        parents = (root / "Output", own.parent)
+        original_modes = [stat.S_IMODE(path.stat().st_mode) for path in parents]
+        try:
+            parents[0].chmod(0o775)
+            parents[1].chmod(0o777)
+            out = invoke()
+        finally:
+            for path, mode in zip(parents, original_modes):
+                path.chmod(mode)
+    else:
+        out = invoke()
     first = expect(out, "MISS", (2, 2), 2)
     assert "AIRPORT KAAA:Custom;" in out and "PUBLISHED" in out
     committed = snapshot()
@@ -225,33 +235,50 @@ def run_tests(exe, base):
             for path in (own, own / "writer.lock", catalog):
                 os.chown(path, 12345, -1)
                 try:
-                    assert "cache owner is not current user: " + str(path.resolve()) in invoke(result=2)
+                    assert expect(invoke(), "HIT", (0, 0), 2) == first
                 finally:
                     os.chown(path, os.geteuid(), -1)
                 assert snapshot() == committed
             p, _ = paused("grant", force=True)
             os.chown(own, 12345, -1)
             try:
-                assert "cache owner is not current user: " + str(own.resolve()) in resume(p, 3)
-                assert snapshot() == committed
+                assert "PUBLISHED" in resume(p, 0)
+                assert expect(invoke(), "HIT", (0, 0), 2) == first
             finally:
                 os.chown(own, os.geteuid(), -1)
-            print("POSIX foreign UID cold, warm, forced rebuild and private rejection passed")
+            committed = snapshot()
+            print("POSIX foreign UID cold, warm, forced rebuild and publication passed")
         for path, mode in ((root / "Output", 0o775), (own.parent, 0o777), (own, 0o775)):
             original = stat.S_IMODE(path.stat().st_mode)
             path.chmod(mode)
             try:
-                assert "cache directory writable by group or others: " + str(path.resolve()) in invoke(result=2)
+                assert expect(invoke(), "HIT", (0, 0), 2) == first
+                assert snapshot() == committed
+                if path == own:
+                    rebuilt = invoke(force=True)
+                    assert expect(rebuilt, "MISS", (2, 2), 2) == first
+                    assert "PUBLISHED" in rebuilt
+                    committed = snapshot()
             finally:
                 path.chmod(original)
         p, _ = paused("grant", force=True)
         previous = stat.S_IMODE(own.parent.stat().st_mode)
         own.parent.chmod(0o775)
         try:
-            assert "cache directory writable by group or others: " + str(own.parent.resolve()) in resume(p, 3)
-            assert snapshot() == committed
+            assert "PUBLISHED" in resume(p, 0)
+            assert expect(invoke(), "HIT", (0, 0), 2) == first
         finally:
             own.parent.chmod(previous)
+        committed = snapshot()
+        if os.geteuid() != 0:
+            previous = stat.S_IMODE(own.stat().st_mode)
+            denied = str(own.resolve())
+            own.chmod(0o000)
+            try:
+                assert "open cache directory: " + denied + ": " + os.strerror(errno.EACCES) in invoke(result=2)
+            finally:
+                own.chmod(previous)
+            assert snapshot() == committed
         assert not list(own.glob("catalog.tmp.*"))
         link = base / "hardlink"
         os.link(catalog, link)
@@ -272,7 +299,7 @@ def run_tests(exe, base):
                 shared.unlink()
             moved.rename(shared)
         expect(invoke(), "HIT", (0, 0), 2)
-        print("POSIX directory modes, symlink and hardlink protections passed")
+        print("POSIX shared directory access, symlink and hardlink checks passed")
     # Model the Windows SMB ChangeTime-only event using actual file metadata.
     # The checked cache must not be rewritten or parse any source again.
     changed_metadata = [custom, guard, cifp / "KAAA.dat", cifp / "KBBB.dat"]

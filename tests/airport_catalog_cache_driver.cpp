@@ -159,7 +159,6 @@ int cache_files_test(const std::string &operation, const std::string &target)
         const DWORD code = GetLastError();
         CacheHandle denied(handle);
         if (denied.valid() || code != ERROR_ACCESS_DENIED) return 5;
-        expected = ": " + object + " (Windows error 5)";
     }
     try {
         CacheFiles files(root);
@@ -175,10 +174,7 @@ int cache_files_test(const std::string &operation, const std::string &target)
         std::cout << "ERROR " << error << std::endl;
         if (stale) return error == "cache root changed before lock: " + root.path ? 0 : 6;
         if (operation == "reparse") return error == expected ? 0 : 6;
-        if (operation != "reject" || expected.empty()) return 6;
-        return error.size() > expected.size() &&
-            error.compare(error.size() - expected.size(), expected.size(), expected) == 0
-            ? 0 : 6;
+        return 6;
     }
     return 7;
 }
@@ -210,20 +206,12 @@ int main(int argc, char **argv)
         struct stat foreign = {};
         foreign.st_uid = geteuid() == 0 ? 1 : 0;
         foreign.st_mode = S_IFDIR | 0755;
-        check_stat(foreign, CacheObject::shared_directory, "Output");
-        const auto reject = [&](CacheObject role) {
-            try {
-                check_stat(foreign, role, "private");
-            } catch (const std::runtime_error &e) {
-                return std::string(e.what()) == "cache owner is not current user: private";
-            }
-            return false;
-        };
-        if (!reject(CacheObject::private_directory)) return 6;
+        check_stat(foreign, CacheObject::directory, "Output");
+        check_stat(foreign, CacheObject::directory, "private");
         foreign.st_mode = S_IFREG | 0600;
         foreign.st_nlink = 1;
-        if (!reject(CacheObject::file)) return 6;
-        std::cout << "POSIX shared and private ownership policy passed" << std::endl;
+        check_stat(foreign, CacheObject::file, "catalog.bpb");
+        std::cout << "POSIX cache accepts a different owner" << std::endl;
 #endif
         return 0;
     }
@@ -239,22 +227,6 @@ int main(int argc, char **argv)
 #if defined(_WIN32)
     if (argc == 4 && std::string(argv[1]) == "cache-files")
         return cache_files_test(argv[2], argv[3]);
-    if (argc == 2 && std::string(argv[1]) == "owner-errors") {
-        using namespace bpapt::cache_detail;
-        const auto expect = [](DWORD result, bool has_owner, const char *message) {
-            try {
-                check_owner_result("test-path", result, has_owner, false);
-            } catch (const std::runtime_error &e) {
-                return std::string(e.what()) == message;
-            }
-            return false;
-        };
-        check_owner_result("test-path", ERROR_SUCCESS, true, true);
-        if (!expect(ERROR_ACCESS_DENIED, false, "read cache owner: test-path (Windows error 5)") ||
-            !expect(ERROR_SUCCESS, false, "missing cache owner SID: test-path") ||
-            !expect(ERROR_SUCCESS, true, "cache owner is not current user: test-path")) return 6;
-        return 0;
-    }
     if (argc == 2 && (std::string(argv[1]) == "metadata-probe" ||
         std::string(argv[1]) == "metadata-probe-denied")) {
         using namespace bpapt::cache_detail;
