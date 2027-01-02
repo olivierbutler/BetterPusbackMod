@@ -53,7 +53,27 @@ static bool apply_interface_mode(int) { return true; }
 static bool bp_interface_mode_uses_legacy_magic_squares(int) { return true; }
 static void main_intf_reposition() { repositions++; }
 static void conf_set_i(int *, const char *, int) { writes++; }
-static void conf_set_b(int *, const char *, bool) { writes++; }
+static int update_setting = -1;
+static unsigned update_requests;
+static struct {
+    bool new_version_available;
+    char version[32];
+} gitHubVersion;
+static void fetchGitVersion() {
+    ++update_requests;
+    gitHubVersion.new_version_available = true;
+    std::strcpy(gitHubVersion.version, "v1.19");
+}
+static bool conf_get_b(int *, const char *key, bool *value) {
+    assert(!std::strcmp(key, "automatic_update_check"));
+    if (update_setting < 0) return false;
+    *value = update_setting != 0;
+    return true;
+}
+static void conf_set_b(int *, const char *key, bool value) {
+    ++writes;
+    if (!std::strcmp(key, "automatic_update_check")) update_setting = value;
+}
 static std::map<std::string, std::string> saved_tugs;
 static std::string aircraft = "B738.acf";
 static void XPLMGetNthAircraftModel(int index, char *name, char *path) {
@@ -147,6 +167,7 @@ public:
     bool save_disabled = false;
     bool legacy_routes = true;
     bool fast_ground_handling = true;
+    bool automatic_update_check = true;
     int pushback_speed_selection = 0;
     std::string tug_model;
     std::string tug_model_key;
@@ -178,6 +199,10 @@ static void reset()
     cache_retry_after = 0;
     pending_slave_valid = false;
     window.save_disabled = false;
+    window.automatic_update_check = true;
+    update_setting = -1;
+    update_requests = 0;
+    gitHubVersion = {};
     window.pushback_speed_selection = 0;
     aircraft = "B738.acf";
     saved_tugs.clear();
@@ -206,11 +231,33 @@ int main(int argc, char **argv)
             assert(!writes && !saves && !schedules && !hides);
             assert(pref_active && !reload_rqst);
         } else {
-            assert(writes == 4 && saves == 1 && !schedules && hides == 1);
+            assert(writes == 5 && saves == 1 && !schedules && hides == 1);
             assert(!pref_active && !reload_rqst);
             assert(!invalidations && !disables && !enables);
         }
     }
+    reset();
+    check_for_updates_on_startup();
+    assert(update_requests == 1 && getPluginUpdateStatus());
+    window.automatic_update_check = false;
+    save_success = false;
+    window.SaveConfig();
+    assert(automatic_update_check_enabled() && getPluginUpdateStatus());
+    save_success = true;
+    window.SaveConfig();
+    assert(!automatic_update_check_enabled() && !getPluginUpdateStatus());
+    assert(!schedules && update_requests == 1);
+    check_for_updates_on_startup();
+    assert(update_requests == 1 && !getPluginUpdateStatus());
+    window.automatic_update_check = true;
+    window.SaveConfig();
+    assert(automatic_update_check_enabled() && !getPluginUpdateStatus());
+    assert(!schedules && update_requests == 1);
+    check_for_updates_on_startup();
+    assert(update_requests == 2 && getPluginUpdateStatus());
+    update_setting = 0;
+    check_for_updates_on_startup();
+    assert(update_requests == 2 && !getPluginUpdateStatus());
     reset();
     pref_active = preferences_reload_required = true;
     bp_xpdir = "blocked";
@@ -254,7 +301,7 @@ int main(int argc, char **argv)
         assert(!writes && !saves); /* Staging and closing without Save do not write. */
         window.SaveConfig();
         assert(saved_factor == bp_pushback_speed_choice(choice));
-        assert(writes == 4 && saves == 1);
+        assert(writes == 5 && saves == 1);
         assert(!schedules && !reload_rqst && !retire_requests);
         const char *model = bp_selected_tug_model();
         assert(window.tug_model.empty() ? model == NULL :
@@ -290,7 +337,7 @@ int main(int argc, char **argv)
     window.tug_model = "StaleSelection.tug";
     unsigned old_writes = writes;
     window.SaveConfig();
-    assert(writes == old_writes + 3 && bp_selected_tug_model() == NULL);
+    assert(writes == old_writes + 4 && bp_selected_tug_model() == NULL);
     window.RefreshTugModel();
     assert(window.tug_model.empty());
     window.tug_model = "Alpha.tug";
@@ -318,7 +365,7 @@ int main(int argc, char **argv)
     assert(bp_selected_tug_model() == NULL);
     old_writes = writes;
     window.SaveConfig();
-    assert(writes == old_writes + 3);
+    assert(writes == old_writes + 4);
     assert(saved_tugs.size() == 2 && saved_tugs["tug_model"] == "TEVY-Towbar.tug");
 
     for (unsigned mask = 1; mask < 4; mask++) {

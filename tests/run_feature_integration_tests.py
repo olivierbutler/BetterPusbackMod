@@ -66,10 +66,12 @@ for name in names:
 assert "bp_classic_mode" not in config
 assert 'conf_set_b(bp_conf, "legacy_route_recall", legacy_routes)' in config
 assert 'conf_set_b(bp_conf, "fast_ground_handling", fast_ground_handling)' in config
-assert config.index("migrate_classic_preferences() &&") < config.index("fetchGitVersion();")
+init = function(config, "bp_conf_init")
+assert init.index("migrate_classic_preferences() &&") < init.index("check_for_updates_on_startup();")
+assert config.count("fetchGitVersion();") == 1
 settings = function(config, "SettingsWindow::buildInterface")
 for widget_id in (
-    "##fast_ground_handling", "##legacy_route_recall",
+    "##fast_ground_handling", "##legacy_route_recall", "##automatic_update_check",
     "##disco_when_done_cbox", "##display_marshaller",
     "##magic_position", "##ground_ops_auto_expand_actions"
 ):
@@ -82,6 +84,7 @@ assert 'conf_get_b_per_acf((char *)"disco_when_done", &disco_when_done)' in func
 camera = (repo / "src/bp_cam.c").read_text()
 for msgid in (
     "Legacy route recall", "Fast Ground Handling", "Release brake pedals",
+    "Automatic Update Check",
     "Waiting for brake pedals to be released (or abort pushback)"
 ):
     assert msgid in (repo / "data/po/strings.pot").read_text(), msgid
