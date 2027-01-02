@@ -8,8 +8,8 @@ from mathutils import Matrix, Vector
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from airport_uniform import (create_airport_atlas, dress_worker,
-                             hearing_protection, swatch_uv, assign_swatch,
-                             bare_head, fit_uniform, grip_hand, shaped_segment)
+                             autogate_upper_body, swatch_uv, assign_swatch,
+                             fit_uniform, grip_hand, shaped_segment)
 
 SCALE = .94
 BASIS = Matrix(((-1, 0, 0), (0, 0, 1), (0, 1, 0)))
@@ -201,7 +201,6 @@ atlas = create_airport_atlas(source_image,
     os.path.join(output_dir, "wing_walker.png"),
     os.path.join(output_dir, "wing_walker_lit.png"))
 uniform_material = dress_worker(worker, atlas)
-earplugs = [*hearing_protection(uniform_material),bare_head(uniform_material)]
 
 scene = bpy.context.scene
 scene.render.engine = "BLENDER_WORKBENCH"
@@ -280,7 +279,6 @@ torso.rotate("gesture", AXES[0], [(0, 0), (.5, -.012), (1, 0),
                                   (3.5, 0), (4, 0)])
 head = torso.child("Head", bone("Head"))
 head.rotate("gaze", -AXES[2], [(d, math.radians(d)) for d in (-35, 0, 35)])
-head.meshes.extend(earplugs)
 legs, hands = {}, {}
 for side, sign in SIDES:
     thigh = pelvis.child(side + " Thigh", bone(side + "_Thigh"))
@@ -342,7 +340,7 @@ def rest_mesh(obj):
 
 
 def split_worker():
-    # Keep the face and shoes intact; simplify the dense folds in the cloth.
+    # Retain the original shoe geometry and foot cuts.
     worker.modifiers.clear()
     worker.shape_key_clear()
     cloth = worker.vertex_groups.new(name="Cloth")
@@ -355,23 +353,7 @@ def split_worker():
     bpy.context.view_layer.objects.active = worker
     bpy.ops.object.modifier_apply(modifier=simplify.name)
     body = rest_mesh(worker)
-    neck = 1.70
-    sleeve = .215
-    segment(body, head, [(2, neck, -1, .015)], "skin")
-    segment(body, torso, [(2, 1.065, -1, 0), (2, neck, 1, .015),
-                          (0, sleeve, 1, .025), (0, -sleeve, -1, .025)])
-    # Decimation can join a trouser swatch to the vest near the waist.
-    # Project the final sides of the lower vest, not the horizontal cap.
-    vest = torso.meshes[-1].data
-    for face in vest.polygons:
-        if face.center.z > 1.14 or face.normal.z < -.95:
-            continue
-        base = .5 if face.center.y < .04 else .625
-        for loop in face.loop_indices:
-            co = vest.vertices[vest.loops[loop].vertex_index].co
-            vest.uv_layers.active.data[loop].uv = (
-                base + min(.997, max(.003, co.x / .6 + .5)) * .125,
-                min(.997, max(.003, (co.z - 1.06) / .68)))
+    autogate_upper_body(torso, head, uniform_material)
     pelvis.meshes.append(shaped_segment(
         "Waistband and seat", pelvis.pivot, -AXES[2], AXES[0], [
             (-.042, .167, .118), (-.035, .172, .122), (.004, .177, .127),

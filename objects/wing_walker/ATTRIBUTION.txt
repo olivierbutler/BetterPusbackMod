@@ -33,3 +33,16 @@ Changes made for BetterPushback:
   Added fabric shading, stitching, cuffs and workwear pockets.
 
 The original creator does not endorse BetterPushback or these modifications.
+
+AutoGate marshaller (DGSs-Marshaller/Marshaller.obj and texture maps)
+Copyright Jonathan Harris (Marginal) 2006-2016
+Source: https://github.com/hotbso/AutoGate/tree/2ad63d432fa07012cfbb810bfab0fb30cf237433/DGSs-Marshaller
+License: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+License URL: https://creativecommons.org/licenses/by/3.0/
+
+Changes made for BetterPushback:
+- Adapted the head, hearing protection and jacket to the Wing Walker rig.
+- Reshaped the headband, fitted the collar and waistband and repacked the
+  diffuse and night textures. No AutoGate animations or code are used.
+- These parts replace the earlier head, earplugs and vest described above.
+  The original creator does not endorse BetterPushback or these modifications.

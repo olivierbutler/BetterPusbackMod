@@ -2,6 +2,9 @@ Wing Walker Source
 ==================
 
 The original Jungle Jim FBX and textures are retained under original/.
+autogate/ contains the original Marshaller.obj, Marshaller.dds and
+Marshaller_LIT.dds from AutoGate's DGSs-Marshaller directory at
+2ad63d432fa07012cfbb810bfab0fb30cf237433. These are build inputs only.
 Attribution and license details are in ../../wing_walker/ATTRIBUTION.txt.
 
 Build with Blender 5.1.2 from this directory:
@@ -16,13 +19,16 @@ The optional second output path receives PNG previews and the packed editable
 airport-wing-walker.blend. No external model or Python packages are needed.
 
 The FBX rest skeleton supplies joint pivots and arm targets. airport_uniform.py
-retains the airport employee's bare head, earplugs, lime vest, silver bands,
-navy clothing and individual fingers. The generator fits rounded shoulder,
+extracts whole mesh parts from the first fixed-body draw range in AutoGate.
+It fits the head and hearing protection to the existing gaze joint and the
+jacket to the BPB torso. The AutoGate legs, arms, signals and animations are
+not used. The navy sleeves, trousers, hands and wands retain their BPB rig.
+The generator fits rounded shoulder,
 elbow, hip and knee profiles to the original pivots. The navy atlas region
 maps seams, folds, cuffs and pockets onto the clothing. The generator
 exports a single OBJ8 joint hierarchy.
 The hammer, original motion and extra held-pose meshes are not exported.
-The lit atlas illuminates the vest, strips and tubes, not the skin or handles.
+The lit atlas illuminates the jacket, strips and tubes, not the skin or handles.
 
 Instance datarefs, in order (prefix bp/anim/wing_walker_):
 
@@ -47,6 +53,6 @@ STOP, STANDBY and CLEAR, followed by lowering, a right turn step sequence
 and one walking cycle (frames 160..200). The night preview displays the
 lit atlas alone. The X-Plane halo is an OBJ light, not a Blender lamp.
 
-The generated OBJ has 8,454 visible triangles, including one right tube
+The generated OBJ has 8,685 visible triangles, including one right tube
 variant. Compare two independent exports before replacing the runtime file.
 The preview and offline geometry checks do not replace simulator acceptance.
